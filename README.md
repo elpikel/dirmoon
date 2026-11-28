@@ -8,6 +8,8 @@ v1 is built: the eight-step research pipeline, the four screens (new research, r
 
 Every research is paid for, through Stripe (ADR-0004). A User buys one research for $10, which never expires, or starts the monthly plan, $49 a month for 10 researches that don't carry over to the next month. Both are paid on Stripe's own pages. The "Plan" screen shows how many researches are left and the monthly plan's state, and "Manage plan" opens Stripe's customer portal to change the card or cancel. Starting a research spends one; with none left the new research screen says so and links to the plan screen. Each research includes up to 3 briefs and up to 3 competitor price checks. An Account the owner marks Unpaid Access starts researches without paying. The landing page has a pricing section. The prices and numbers here are the ones in `config :dirmoon, Dirmoon.Billing`.
 
+Each sign-up form on the landing page has a checkbox, never ticked for you: "Send me two emails about how to use dirmoon. You can stop them any time." Tick it and you get two emails: one day later a welcome that says what dirmoon answers and how to start a first research, and seven days later four checks to make before building a business. Both close with the prices of the configured offer (the same config the pricing section reads), then a "Stop these emails" link. They go out only once you have signed in at least once; an email whose day comes before your first sign-in is not sent. That link opens a page that stops both with one button, and mail programs that offer their own stop button use the same link. Stopping is final: ticking the box again doesn't turn the emails back on. Sign-in links still arrive.
+
 Not exercised yet:
 
 - Run live so far, and only these: Run 10 (25 Nov 2026, in the dev database) recorded DataForSEO `phrase_ideas` and `serp_top10` requests and OpenAI `seeds`, `filter_and_group` and `label_serp` calls, with their costs. Not known to have run live, built from their documentation: the other OpenAI calls (Briefs, competitor prices, "Read my site" drafts, the matching of a site's pages), the other DataForSEO requests (search volumes as a separate request, ranked phrases, the `site:` page count, Business Profile, linking sites), Google Search Console and Google PageSpeed.
@@ -16,7 +18,7 @@ Not exercised yet:
 
 ## Stack
 
-Elixir ~> 1.17, Phoenix 1.8 with LiveView 1.2, Ecto and PostgreSQL, Tailwind v4, Req for HTTP. Oban runs the eight pipeline steps on the `pipeline` queue and the site scan on the `site_scan` queue; LazyHTML parses the web pages dirmoon reads. External services: OpenAI (the LLM), DataForSEO, Google PageSpeed Insights, Stripe (payments) and, optionally, Google Search Console. The interface is in English; Seeds, Phrases and Briefs are in the run's market language. A run can target any country DataForSEO's keyword data covers, in any language it accepts: both lists are fetched from DataForSEO (free requests) and cached in the database. Tests use Mox and ExMachina; checks use Styler, Credo and ex_slop.
+Elixir ~> 1.17, Phoenix 1.8 with LiveView 1.2, Ecto and PostgreSQL, Tailwind v4, Req for HTTP. Oban runs the eight pipeline steps on the `pipeline` queue, the site scan on the `site_scan` queue and the two welcome emails on the `mail` queue; LazyHTML parses the web pages dirmoon reads. External services: OpenAI (the LLM), DataForSEO, Google PageSpeed Insights, Stripe (payments) and, optionally, Google Search Console. The interface is in English; Seeds, Phrases and Briefs are in the run's market language. A run can target any country DataForSEO's keyword data covers, in any language it accepts: both lists are fetched from DataForSEO (free requests) and cached in the database. Tests use Mox and ExMachina; checks use Styler, Credo and ex_slop.
 
 ## Setup and run
 
@@ -28,6 +30,23 @@ mix phx.server   # http://localhost:4000
 ```
 
 Sign up on the landing page. The sign-in link arrives in the dev mailbox at [`/dev/mailbox`](http://localhost:4000/dev/mailbox).
+
+The welcome emails land in the same mailbox, one day and seven days after you sign up with the box ticked, and once you have signed in. A dev database set up before this change needs `mix ecto.migrate` first. To see one without waiting, start the server with `iex -S mix phx.server` (the dev mailbox lives in the server's memory, so a separate `iex -S mix` shell would not show there) and send it from that shell:
+
+```elixir
+user = Dirmoon.Accounts.get_user_by_email("you@example.com")
+base_url = DirmoonWeb.Endpoint.url()
+
+links = %{
+  app_url: base_url <> "/app",
+  stop_url: base_url <> "/emails/stop/" <> DirmoonWeb.WelcomeEmailToken.sign(user),
+  mark_url: base_url <> "/images/email-mark.png"
+}
+
+Dirmoon.WelcomeEmails.deliver(user.id, %{kind: :welcome, links: links})
+```
+
+Use `kind: :guide` for the second email. It sends only to a User who ticked the box at sign-up, has signed in once with the link and hasn't stopped the emails; it answers `:sent`, or `{:skipped, reason}` with `:no_user`, `:never_signed_in`, `:not_agreed`, `:stopped` or `:already_sent`. Each email is sent once per User: after this the scheduled job finds it sent and skips it, and a second call answers `{:skipped, :already_sent}`.
 
 ## Configuration
 
@@ -64,7 +83,7 @@ bin/dirmoon rpc 'IO.inspect(Dirmoon.Billing.set_unpaid_access("owner@example.com
 
 It prints `{:ok, %Dirmoon.Accounts.Account{…}}` when the Account was marked, or `{:error, :not_found}` when no User has that email or the User has no Account. Without `IO.inspect`, `rpc` prints nothing, so a mistyped email would look like success. In dev, run `iex -S mix` and then `Dirmoon.Billing.set_unpaid_access("owner@example.com", true)`, which shows the same answer.
 
-**Mailer:** production sends sign-in links through Brevo and does not start without `BREVO_API_KEY`. `MAIL_FROM` is the sender address (default `no-reply@dirmoon.com`); it must be a sender verified in Brevo. Dev keeps the local mailbox at `/dev/mailbox`.
+**Mailer:** production sends sign-in links and the welcome emails through Brevo and does not start without `BREVO_API_KEY`. `MAIL_FROM` is the sender address (default `no-reply@dirmoon.com`); it must be a sender verified in Brevo. Dev keeps the local mailbox at `/dev/mailbox`.
 
 **Tunables** in `config/config.exs`:
 

@@ -12,6 +12,8 @@ defmodule Dirmoon.Accounts.User do
     field :email, :string
     field :confirmed_at, :utc_datetime
     field :authenticated_at, :utc_datetime, virtual: true
+    field :welcome_emails_agreed_at, :utc_datetime
+    field :welcome_emails_stopped_at, :utc_datetime
 
     has_many :memberships, Membership
 

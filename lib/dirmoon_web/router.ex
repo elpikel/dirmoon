@@ -17,6 +17,12 @@ defmodule DirmoonWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :one_click_stop do
+    plug :put_format, "html"
+    plug :put_root_layout, html: {DirmoonWeb.Layouts, :root}
+    plug :put_secure_browser_headers
+  end
+
   scope "/webhooks", DirmoonWeb do
     pipe_through :webhook
 
@@ -73,6 +79,14 @@ defmodule DirmoonWeb.Router do
 
     post "/users/log-in", UserSessionController, :create
     delete "/users/log-out", UserSessionController, :delete
+
+    get "/emails/stop/:token", WelcomeEmailsController, :show
+  end
+
+  scope "/", DirmoonWeb do
+    pipe_through :one_click_stop
+
+    post "/emails/stop/:token", WelcomeEmailsController, :stop
   end
 
   if Application.compile_env(:dirmoon, :dev_routes) do

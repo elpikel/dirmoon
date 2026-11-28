@@ -18,7 +18,15 @@ defmodule Dirmoon.Billing.WebhookSignature do
   or nil) holds a `v1` signature of its `raw_body` made with
   `secret` at most five minutes before or after `now` (Unix seconds; a clock
   a little ahead of dirmoon's is tolerated by the same five minutes).
-  Otherwise `{:error, reason}`:
+
+  `now` defaults to the OS wall clock (`System.os_time/1`): `t` comes from
+  Stripe's wall clock, on another machine. Erlang system time is monotonic
+  time plus an offset, and the monotonic clock does not count time the
+  machine was asleep, nor follow an OS clock step at once. So it can fall
+  behind the OS clock until the runtime corrects the offset, and correctly
+  signed deliveries would be refused meanwhile.
+
+  A request that does not verify gives `{:error, reason}`:
 
     * `:missing_secret`: no secret, or a blank one, is configured
     * `:missing_signature`: no header, or a blank one
@@ -27,7 +35,7 @@ defmodule Dirmoon.Billing.WebhookSignature do
     * `:stale_timestamp`: signed more than five minutes before `now`
     * `:future_timestamp`: signed more than five minutes after `now`
   """
-  def verify(request, secret, now \\ System.system_time(:second))
+  def verify(request, secret, now \\ System.os_time(:second))
 
   def verify(%{raw_body: _raw_body, signature_header: _signature_header}, secret, _now) when secret in [nil, ""],
     do: {:error, :missing_secret}

@@ -70,7 +70,7 @@ config :dirmoon, DirmoonWeb.Endpoint,
 config :dirmoon, Oban,
   engine: Oban.Engines.Basic,
   repo: Dirmoon.Repo,
-  queues: [pipeline: 5, site_scan: 2],
+  queues: [pipeline: 5, site_scan: 2, mail: 2],
   plugins: [Oban.Plugins.Pruner]
 
 # The address sign-in emails are sent from. Production reads MAIL_FROM (config/runtime.exs).

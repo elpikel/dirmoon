@@ -197,3 +197,28 @@ _Avoid_: Free plan, trial
 
 **Stripe Event**:
 One webhook event Stripe sent, stored as received on its first delivery and marked processed once dirmoon has acted on it. It is the only way dirmoon learns of a payment or a Subscription change. An event stored but not processed (it couldn't be read) is tried again on Stripe's next delivery; one already processed changes nothing when it comes again.
+
+### Welcome Emails
+
+Screens and emails call them "two emails about how to use dirmoon" (the sign-up checkbox) or "two emails about using dirmoon" (the emails and the stop pages); "Welcome Email", "Agreement" and "Welcome Email Delivery" never appear on a screen.
+
+**Welcome Emails**:
+The two emails a User gets after agreeing to them with the checkbox on a landing sign-up form: the Welcome and the Guide. Each is sent only to a User who has signed in at least once and hasn't stopped them, and each at most once. Both are in English, one version for everyone, with the prices and numbers of the configured offer.
+_Avoid_: Newsletter, campaign, onboarding
+
+**Welcome**:
+The first Welcome Email, due one day after the Agreement: what dirmoon answers and how to start a first research.
+
+**Guide**:
+The second and last Welcome Email, due seven days after the Agreement: four checks to make before building a business.
+
+**Agreement**:
+A User ticking the Welcome Emails checkbox when signing up; the box is never ticked for them. The time of the first Agreement is recorded on the User, and only that first time are the Welcome and the Guide scheduled from it; agreeing again changes nothing. Once a User has stopped the emails, agreeing records nothing, whether or not they agreed before.
+_Avoid_: Opt-in
+
+**Stopping**:
+A User ending the Welcome Emails from the link at the bottom of either email, or from their mail program's own button. It is final: agreeing again doesn't turn them back on, and no screen does. It doesn't affect sign-in links, which still arrive when asked for.
+_Avoid_: Unsubscribe, opt-out
+
+**Welcome Email Delivery**:
+The record that one Welcome Email was reserved or sent to a User, at most one per User and email, so the same email is never sent twice. It is written just before the email goes to the mail service and removed if the service refuses it.

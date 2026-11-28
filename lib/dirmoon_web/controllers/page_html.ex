@@ -187,6 +187,14 @@ defmodule DirmoonWeb.PageHTML do
           Create account
         </.button>
       </.prompt_box>
+      <div class="w-full max-w-[560px] *:mb-0">
+        <.input
+          field={@form[:welcome_emails]}
+          id={"sign-up-#{@name}-welcome-emails"}
+          type="checkbox"
+          label="Send me two emails about how to use dirmoon. You can stop them any time."
+        />
+      </div>
     </.form>
     """
   end

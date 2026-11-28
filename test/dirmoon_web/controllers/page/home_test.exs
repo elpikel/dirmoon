@@ -44,6 +44,22 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert form |> LazyHTML.query("button[type=submit]") |> squish() == "Create account"
   end
 
+  test "each sign-up form has an unticked, labelled checkbox to get the two emails about using dirmoon",
+       %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    for form_name <- ["hero", "closing"] do
+      form = LazyHTML.query(document, "form#sign-up-form-#{form_name}")
+      checkbox = LazyHTML.query(form, "input[type=checkbox][name='user[welcome_emails]']")
+
+      assert LazyHTML.attribute(checkbox, "id") == ["sign-up-#{form_name}-welcome-emails"]
+      assert LazyHTML.attribute(checkbox, "checked") == []
+
+      assert form |> LazyHTML.query("label[for='sign-up-#{form_name}-welcome-emails']") |> squish() ==
+               "Send me two emails about how to use dirmoon. You can stop them any time."
+    end
+  end
+
   test "the page is in English, with an English title", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 

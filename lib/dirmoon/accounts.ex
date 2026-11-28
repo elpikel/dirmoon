@@ -16,6 +16,11 @@ defmodule Dirmoon.Accounts do
   alias Ecto.Multi
 
   @doc """
+  Gets a user by id, or nil.
+  """
+  def get_user(user_id), do: Repo.get(User, user_id)
+
+  @doc """
   Gets a user by email, or nil.
   """
   def get_user_by_email(email) when is_binary(email) do

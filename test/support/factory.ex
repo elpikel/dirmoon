@@ -26,6 +26,7 @@ defmodule Dirmoon.Factory do
   alias Dirmoon.SearchConsole.Connection
   alias Dirmoon.SiteScans.ScannedPage
   alias Dirmoon.SiteScans.SiteScan
+  alias Dirmoon.WelcomeEmails.Delivery
 
   def unique_user_email, do: sequence(:email, &"user#{&1}@example.com")
 
@@ -47,6 +48,10 @@ defmodule Dirmoon.Factory do
       confirmed_at: DateTime.utc_now(:second),
       memberships: [%Membership{account: build(:account)}]
     }
+  end
+
+  def welcome_email_delivery_factory do
+    %Delivery{user: build(:user), kind: :welcome}
   end
 
   def account_factory do

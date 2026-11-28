@@ -1,0 +1,16 @@
+<Layouts.auth flash={%{}}>
+  <div class="flex flex-col gap-2">
+    <h1 id="stop-emails-title" class="text-[26px] font-extrabold tracking-[-0.03em]">
+      Stop the emails from dirmoon?
+    </h1>
+    <p id="stop-emails-message" class="text-[15px] text-body">
+      We send two emails about using dirmoon. Press the button and we won't send you any more of them.
+    </p>
+  </div>
+
+  <.form for={%{}} id="stop-emails-form" action={@stop_path} method="post" csrf_token={false}>
+    <.button id="stop-emails-button" variant="dark" type="submit" class="w-full">
+      Stop these emails
+    </.button>
+  </.form>
+</Layouts.auth>
