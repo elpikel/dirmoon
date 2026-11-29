@@ -182,5 +182,5 @@ if config_env() == :prod do
     secret_key_base: secret_key_base
 
   config :dirmoon, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
-  config :dirmoon, :mail_from, System.get_env("MAIL_FROM") || "no-reply@dirmoon.com"
+  config :dirmoon, :mail_from, System.get_env("MAIL_FROM") || "hello@dirmoon.com"
 end

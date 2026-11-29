@@ -85,7 +85,7 @@ It prints `{:ok, %Dirmoon.Accounts.Account{…}}` when the Account was marked, o
 
 **Analytics:** the landing page is counted with Plausible, through dirmoon's own domain so blockers don't drop it: `/js/stats.js` serves Plausible's script and `/api/event` forwards the events (`DirmoonWeb.AnalyticsController`). The Plausible host is set in `config/prod.exs` (`config :dirmoon, DirmoonWeb.AnalyticsController, plausible_host:`); dev and test have none, so nothing is counted there. Only the landing page loads the script: sign-in and stop links carry a token in their address and must never be counted. Two named events are sent besides page views: `Sign Up` (property `form`: `hero` or `closing`) and `Pricing Click` (property `option`: `pricing-single-research` or `pricing-monthly-plan`).
 
-**Mailer:** production sends sign-in links and the welcome emails through Brevo and does not start without `BREVO_API_KEY`. `MAIL_FROM` is the sender address (default `no-reply@dirmoon.com`); it must be a sender verified in Brevo. Dev keeps the local mailbox at `/dev/mailbox`.
+**Mailer:** production sends sign-in links and the welcome emails through Brevo and does not start without `BREVO_API_KEY`. `MAIL_FROM` is the sender address (default `hello@dirmoon.com`); it must be a sender verified in Brevo. Dev keeps the local mailbox at `/dev/mailbox`.
 
 **Tunables** in `config/config.exs`:
 
