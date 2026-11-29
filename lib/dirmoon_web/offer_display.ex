@@ -21,7 +21,7 @@ defmodule DirmoonWeb.OfferDisplay do
       name: "One research",
       price: usd(price),
       price_note: "paid once",
-      details: "One research, to try dirmoon. It never expires."
+      details: "To try dirmoon. It never expires."
     }
   end
 

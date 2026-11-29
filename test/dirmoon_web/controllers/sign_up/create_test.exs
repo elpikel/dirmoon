@@ -243,31 +243,6 @@ defmodule DirmoonWeb.Controllers.SignUp.CreateTest do
     assert [{302, "/", "We sent a sign-in link to EMAIL. Check your inbox."}] = Enum.uniq(answers)
   end
 
-  test "a sign-up with an invalid email and the box ticked shows the form again with the box still ticked",
-       %{conn: conn} do
-    conn =
-      post(conn, ~p"/sign-up", %{
-        "form" => "closing",
-        "user" => %{"email" => "not an email", "welcome_emails" => @ticked}
-      })
-
-    document = conn |> html_response(422) |> LazyHTML.from_document()
-
-    assert document |> LazyHTML.query("#sign-up-closing-welcome-emails[checked]") |> Enum.count() == 1
-    assert document |> LazyHTML.query("#sign-up-hero-welcome-emails[checked]") |> Enum.count() == 0
-    refute_enqueued(worker: SendWelcomeEmail)
-  end
-
-  test "a sign-up with an invalid email and the box unticked shows the form again with the box unticked",
-       %{conn: conn} do
-    conn =
-      post(conn, ~p"/sign-up", %{"form" => "hero", "user" => %{"email" => "not an email", "welcome_emails" => @unticked}})
-
-    document = conn |> html_response(422) |> LazyHTML.from_document()
-
-    assert document |> LazyHTML.query("#sign-up-hero-welcome-emails[checked]") |> Enum.count() == 0
-  end
-
   defp sign_up_params(email, welcome_emails_box) do
     %{"form" => "hero", "user" => %{"email" => email, "welcome_emails" => welcome_emails_box}}
   end

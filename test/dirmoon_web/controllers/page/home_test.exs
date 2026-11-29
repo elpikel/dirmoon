@@ -42,22 +42,13 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
 
     assert form |> LazyHTML.query("label.sr-only[for='#{email_input_id}']") |> squish() != ""
     assert form |> LazyHTML.query("button[type=submit]") |> squish() == "Create account"
+    assert document |> LazyHTML.query("section#closing > p") |> Enum.count() == 0
   end
 
-  test "each sign-up form has an unticked, labelled checkbox to get the two emails about using dirmoon",
-       %{conn: conn} do
+  test "the sign-up forms ask for the email only: no checkbox", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    for form_name <- ["hero", "closing"] do
-      form = LazyHTML.query(document, "form#sign-up-form-#{form_name}")
-      checkbox = LazyHTML.query(form, "input[type=checkbox][name='user[welcome_emails]']")
-
-      assert LazyHTML.attribute(checkbox, "id") == ["sign-up-#{form_name}-welcome-emails"]
-      assert LazyHTML.attribute(checkbox, "checked") == []
-
-      assert form |> LazyHTML.query("label[for='sign-up-#{form_name}-welcome-emails']") |> squish() ==
-               "Send me two emails about how to use dirmoon. You can stop them any time."
-    end
+    assert document |> LazyHTML.query("form[id^=sign-up-form-] input[type=checkbox]") |> Enum.count() == 0
   end
 
   test "the page is in English, with an English title", %{conn: conn} do
@@ -112,7 +103,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert LazyHTML.attribute(script, "data-domain") == [DirmoonWeb.Endpoint.host()]
   end
 
-  test "signing up and the pricing buttons are counted as named events, each saying which form or option", %{conn: conn} do
+  test "signing up is counted as a named event that says which form was used", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     classes = fn selector ->
@@ -125,11 +116,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
       assert "plausible-event-form=#{form}" in form_classes
     end
 
-    for option <- ["pricing-single-research", "pricing-monthly-plan"] do
-      button_classes = classes.("##{option}-sign-up")
-      assert "plausible-event-name=Pricing+Click" in button_classes
-      assert "plausible-event-option=#{option}" in button_classes
-    end
+    assert document |> LazyHTML.query("[class*='plausible-event-name=Pricing']") |> Enum.count() == 0
   end
 
   test "the page names its one address and may be listed by search engines", %{conn: conn} do
@@ -206,32 +193,29 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert document |> LazyHTML.query("#landing-hero p") |> LazyHTML.attribute("id") == ["hero-lead"]
     assert document |> LazyHTML.query("#landing-hero a[href='#existing-site']") |> Enum.count() == 0
     assert document |> LazyHTML.query("form[action='/sign-up'] p") |> Enum.count() == 0
-    assert document |> LazyHTML.query("section#existing-site") |> Enum.count() == 1
   end
 
-  test "the section for an existing website comes after the journey, then pricing, then the closing band",
+  test "the page has no section for an existing website: the journey, then pricing, then the closing band",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("main > section") |> LazyHTML.attribute("id") ==
-             ~w(landing-hero journey existing-site pricing closing)
+             ~w(landing-hero journey pricing closing)
   end
 
-  test "the pricing section has an eyebrow and a heading, then the two ways to pay", %{conn: conn} do
+  test "the pricing section has an eyebrow and no headline, then the two ways to pay", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     section = LazyHTML.query(document, "section#pricing")
 
-    assert section |> LazyHTML.query("#pricing-heading") |> squish() ==
-             "Pricing One research to try it, or a monthly plan."
-
-    assert section |> LazyHTML.query("h2") |> squish() == "One research to try it, or a monthly plan."
+    assert section |> LazyHTML.query("#pricing-heading") |> squish() == "Pricing"
+    assert section |> LazyHTML.query("h2") |> Enum.count() == 0
 
     assert section |> LazyHTML.query("#pricing-options > article") |> LazyHTML.attribute("id") ==
              ~w(pricing-single-research pricing-monthly-plan)
   end
 
-  test "the one research card shows the configured single price, paid once, and that it never expires",
+  test "the one research price shows the configured single price, paid once, and that it never expires",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
@@ -243,10 +227,10 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert card |> LazyHTML.query("[data-part=price-note]") |> squish() == "paid once"
 
     assert card |> LazyHTML.query("[data-part=details]") |> squish() ==
-             "One research, to try dirmoon. It never expires."
+             "To try dirmoon. It never expires."
   end
 
-  test "the monthly plan card shows the configured monthly price and number of researches a month, which don't carry over",
+  test "the monthly plan price shows the configured monthly price and number of researches a month, which don't carry over",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
@@ -261,53 +245,36 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              "#{offer.monthly_researches} researches a month. Researches you don't use in a month don't carry over."
   end
 
-  test "both pricing cards say what a research includes, with the configured numbers of briefs and price checks",
+  test "one line under the two prices says what a research includes, with the configured numbers of briefs and price checks",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    for card_id <- ~w(pricing-single-research pricing-monthly-plan) do
-      card = LazyHTML.query(document, "##{card_id}")
+    assert document |> LazyHTML.query("#pricing-includes") |> squish() =~ ~r/^Each research includes: Up to/
 
-      assert card |> LazyHTML.query("[data-part=includes-lead]") |> squish() == "Each research includes:"
+    assert document |> LazyHTML.query("#pricing-includes [data-part=included]") |> Enum.map(&squish/1) == [
+             "Up to #{offer.briefs_per_research} briefs: the plan and the text for one page each",
+             "Up to #{offer.price_checks_per_research} competitor price checks",
+             "For an existing site, a scan of your site"
+           ]
 
-      assert card |> LazyHTML.query("##{card_id}-includes li") |> Enum.map(&squish/1) == [
-               "Up to #{offer.briefs_per_research} briefs: the plan and the text for one page each",
-               "Up to #{offer.price_checks_per_research} competitor price checks",
-               "For an existing site, a scan of your site"
-             ]
-    end
+    assert document |> LazyHTML.query("#pricing-options ul, #pricing-options li") |> Enum.count() == 0
   end
 
-  test "each pricing card's dark button leads to the closing sign-up form, which stays the page's one primary action",
+  test "the prices are plain text on the page: no cards, no buttons, and the closing form stays the one place to sign up",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    assert document |> LazyHTML.query("#pricing-single-research a#pricing-single-research-sign-up") |> squish() ==
-             "Create account"
-
-    assert document |> LazyHTML.query("#pricing-monthly-plan a#pricing-monthly-plan-sign-up") |> squish() ==
-             "Create account"
-
-    assert document
-           |> LazyHTML.query("#pricing-single-research-sign-up, #pricing-monthly-plan-sign-up")
-           |> LazyHTML.attribute("href") == ["#closing", "#closing"]
-
-    assert document
-           |> LazyHTML.query("#pricing-single-research-sign-up, #pricing-monthly-plan-sign-up")
-           |> LazyHTML.attribute("data-variant") == ["dark", "dark"]
-
+    assert document |> LazyHTML.query("#pricing a, #pricing button") |> Enum.count() == 0
+    assert document |> LazyHTML.query("#pricing-options > article.bg-white") |> Enum.count() == 0
     assert document |> LazyHTML.query("main [data-variant=lime]") |> Enum.count() == 0
-
     assert document |> LazyHTML.query("section#closing form#sign-up-form-closing") |> Enum.count() == 1
   end
 
-  test "under the pricing cards one line says you create an account with your email, then pay on Stripe's page",
-       %{conn: conn} do
+  test "nothing in the pricing section says how to pay", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    assert document |> LazyHTML.query("#pricing #pricing-how-to-pay") |> squish() ==
-             "You create an account with your email, then pay on Stripe's secure page."
+    assert document |> LazyHTML.query("#pricing p[id$=how-to-pay]") |> Enum.count() == 0
   end
 
   test "the nav offers a Pricing link to the pricing section next to Sign in", %{conn: conn} do
@@ -335,62 +302,10 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     refute page_text =~ @free_promise
   end
 
-  test "the section for an existing website promises a plain-English list of what to fix from up to the scan's page limit",
+  test "the page nowhere names the keyword API's vendor",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    section = LazyHTML.query(document, "#existing-site")
-
-    assert section |> LazyHTML.query("#existing-site-heading") |> squish() ==
-             "Already have a website? Paste your address. Get a list of what to fix."
-
-    assert section |> LazyHTML.query("h2") |> squish() == "Paste your address. Get a list of what to fix."
-
-    assert section |> LazyHTML.query("[data-part=intro]") |> squish() ==
-             "dirmoon reads up to #{Dirmoon.SiteScans.page_limit()} pages of your site and tells you in plain words what to fix first."
-  end
-
-  test "the section says plainly what the report tells you, in the report's order", %{conn: conn} do
-    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-
-    section = LazyHTML.query(document, "#existing-site")
-
-    assert section |> LazyHTML.query("[data-part=findings-lead]") |> squish() == "It tells you:"
-
-    assert section |> LazyHTML.query("#existing-site-findings [data-part=finding]") |> Enum.map(&squish/1) == [
-             "Which topics people search for that your site has no page for",
-             "Whether Google can find and read your pages",
-             "Whether each page says clearly what it offers",
-             "Whether it loads fast and works on a phone",
-             "Whether Google can see you are a real business"
-           ]
-
-    assert section |> LazyHTML.query("h3, [data-part=level], [data-part=examples-label]") |> Enum.count() == 0
-  end
-
-  test "nothing the section says about an existing website carries a number", %{conn: conn} do
-    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-
-    findings = document |> LazyHTML.query("#existing-site [data-part=finding]") |> Enum.map(&squish/1)
-
-    assert Enum.count(findings) == 5
-    assert Enum.reject(findings, &(&1 =~ ~r/\d/)) == findings
-  end
-
-  test "the section says what comes next: a brief for a missing topic and your page beside your competitors'",
-       %{conn: conn} do
-    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-
-    assert document |> LazyHTML.query("#existing-site-next") |> squish() ==
-             "A topic with no page? Ask for its brief: the plan and the text for that page. " <>
-               "dirmoon also sets your page beside your competitors' pages."
-  end
-
-  test "the page asks no questions about an existing website and nowhere names the keyword API's vendor",
-       %{conn: conn} do
-    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-
-    assert document |> LazyHTML.query("#existing-site-answers, #existing-site-report-panel") |> Enum.count() == 0
     refute document |> LazyHTML.query("main") |> squish() =~ "DataForSEO"
   end
 

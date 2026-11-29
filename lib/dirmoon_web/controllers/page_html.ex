@@ -10,10 +10,6 @@ defmodule DirmoonWeb.PageHTML do
   database, 24 Nov 2026, market Poland) with the Niche names translated:
   every figure in it is what the keyword API returned, none is invented.
 
-  The section for an owner who already has a website lists, in the
-  report's order, what the Site Scan tells them. It quotes no figure: there
-  is no real scan to quote.
-
   The pricing section shows the two ways to pay, one research and the
   monthly plan, and what a research includes. Every price and number in it
   comes from `Dirmoon.Billing.offer/0` (the `Dirmoon.Billing` config) and
@@ -26,7 +22,6 @@ defmodule DirmoonWeb.PageHTML do
   use DirmoonWeb, :html
 
   alias Dirmoon.Billing
-  alias Dirmoon.SiteScans
   alias DirmoonWeb.OfferDisplay
 
   embed_templates "page_html/*"
@@ -39,14 +34,6 @@ defmodule DirmoonWeb.PageHTML do
     best_niche_click_price: "$6.79",
     best_niche_score: "7.7"
   }
-
-  @site_scan_findings [
-    "Which topics people search for that your site has no page for",
-    "Whether Google can find and read your pages",
-    "Whether each page says clearly what it offers",
-    "Whether it loads fast and works on a phone",
-    "Whether Google can see you are a real business"
-  ]
 
   @page_title "Validate your business idea with Google search data"
   @meta_description "Niche finder: test a business idea with real monthly search volume and keyword competition. " <>
@@ -190,14 +177,6 @@ defmodule DirmoonWeb.PageHTML do
           Create account
         </.button>
       </.prompt_box>
-      <div class="w-full max-w-[560px] *:mb-0">
-        <.input
-          field={@form[:welcome_emails]}
-          id={"sign-up-#{@name}-welcome-emails"}
-          type="checkbox"
-          label="Send me two emails about how to use dirmoon. You can stop them any time."
-        />
-      </div>
     </.form>
     """
   end
@@ -347,52 +326,6 @@ defmodule DirmoonWeb.PageHTML do
 
   attr :id, :string, required: true
 
-  defp site_scan_section(assigns) do
-    assigns = assign(assigns, page_limit: SiteScans.page_limit(), findings: @site_scan_findings)
-
-    ~H"""
-    <div class="flex w-full flex-col items-center gap-10">
-      <p
-        data-part="intro"
-        class="m-0 max-w-[680px] text-[17px] leading-normal text-pretty text-body"
-      >
-        dirmoon reads up to {@page_limit} pages of your site and tells you in plain words what to fix first.
-      </p>
-
-      <div class="flex w-full max-w-[880px] flex-col gap-4 text-left">
-        <span
-          data-part="findings-lead"
-          class="font-mono text-xs uppercase tracking-[0.1em] text-body-muted"
-        >
-          It tells you:
-        </span>
-        <ul
-          id={"#{@id}-findings"}
-          class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          <li
-            :for={finding <- @findings}
-            data-part="finding"
-            class="flex items-start gap-3 rounded-tile border border-line bg-white px-5 py-4"
-          >
-            <.icon name="hero-check-circle" class="mt-0.5 size-5 shrink-0 text-ink" />
-            <span class="text-[16px] leading-snug font-semibold text-ink">{finding}</span>
-          </li>
-        </ul>
-      </div>
-
-      <p
-        id={"#{@id}-next"}
-        class="m-0 max-w-[680px] text-[17px] leading-normal text-pretty text-body"
-      >
-        A topic with no page? Ask for its brief: the plan and the text for that page. dirmoon also sets your page beside your competitors' pages.
-      </p>
-    </div>
-    """
-  end
-
-  attr :id, :string, required: true
-
   defp pricing_section(assigns) do
     offer = Billing.offer()
 
@@ -404,27 +337,23 @@ defmodule DirmoonWeb.PageHTML do
       )
 
     ~H"""
-    <div class="flex w-full flex-col items-center gap-8">
+    <div class="flex w-full flex-col items-center gap-12">
       <div
         id={"#{@id}-options"}
-        class="grid w-full max-w-[880px] gap-4 text-left min-[720px]:grid-cols-2"
+        class="grid w-full max-w-[760px] gap-12 sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-line"
       >
-        <.pricing_option
-          id={"#{@id}-single-research"}
-          option={@single_research}
-          research_includes={@research_includes}
-        />
-        <.pricing_option
-          id={"#{@id}-monthly-plan"}
-          option={@monthly_plan}
-          research_includes={@research_includes}
-        />
+        <.pricing_option id={"#{@id}-single-research"} option={@single_research} />
+        <.pricing_option id={"#{@id}-monthly-plan"} option={@monthly_plan} />
       </div>
       <p
-        id={"#{@id}-how-to-pay"}
-        class="m-0 max-w-[680px] text-[15px] leading-normal text-pretty text-body-muted"
+        id={"#{@id}-includes"}
+        class="m-0 max-w-[640px] text-[16px] leading-normal text-pretty text-body sm:text-[17px]"
       >
-        You create an account with your email, then pay on Stripe's secure page.
+        Each research includes:
+        <span :for={{included, index} <- Enum.with_index(@research_includes)}><span
+          :if={index > 0}
+          aria-hidden="true"
+        > · </span><span data-part="included">{included}</span></span>
       </p>
     </div>
     """
@@ -432,56 +361,28 @@ defmodule DirmoonWeb.PageHTML do
 
   attr :id, :string, required: true
   attr :option, :map, required: true, doc: "a way to pay from `DirmoonWeb.OfferDisplay`"
-  attr :research_includes, :list, required: true
 
   defp pricing_option(assigns) do
     ~H"""
-    <article
-      id={@id}
-      class="flex flex-col gap-5 rounded-tile border border-line bg-white px-6 py-6"
-    >
-      <div class="flex flex-col gap-2">
-        <h3 class="m-0 text-[19px] leading-snug font-bold tracking-[-0.01em] text-ink">
-          {@option.name}
-        </h3>
-        <p class="m-0 flex items-baseline gap-2">
-          <span
-            id={"#{@id}-price"}
-            class="text-[44px] leading-none font-extrabold tracking-[-0.04em] text-ink"
-          >
-            {@option.price}
-          </span>
-          <span data-part="price-note" class="text-[15px] text-body-muted">{@option.price_note}</span>
-        </p>
-        <p data-part="details" class="m-0 text-[16px] leading-normal text-body">
-          {@option.details}
-        </p>
-      </div>
-
-      <div class="flex flex-col gap-3">
+    <article id={@id} class="flex flex-col items-center gap-3 sm:px-8">
+      <p class="m-0 flex items-baseline gap-2.5">
         <span
-          data-part="includes-lead"
-          class="font-mono text-xs uppercase tracking-[0.1em] text-body-muted"
+          id={"#{@id}-price"}
+          class="text-[clamp(50px,5.8vw,72px)] leading-none font-extrabold tracking-[-0.045em] text-ink"
         >
-          Each research includes:
+          {@option.price}
         </span>
-        <ul id={"#{@id}-includes"} class="m-0 flex list-none flex-col gap-2.5 p-0">
-          <li :for={included <- @research_includes} class="flex items-start gap-3">
-            <.icon name="hero-check-circle" class="mt-0.5 size-5 shrink-0 text-ink" />
-            <span class="text-[16px] leading-snug text-ink">{included}</span>
-          </li>
-        </ul>
-      </div>
-
-      <.button
-        id={"#{@id}-sign-up"}
-        variant="dark"
-        size="large"
-        href="#closing"
-        class={["mt-auto w-full", "plausible-event-name=Pricing+Click plausible-event-option=#{@id}"]}
+        <span data-part="price-note" class="text-[17px] text-body-muted">{@option.price_note}</span>
+      </p>
+      <h3 class="m-0 text-[clamp(22px,2.4vw,30px)] leading-[1.1] font-extrabold tracking-[-0.03em] text-ink">
+        {@option.name}
+      </h3>
+      <p
+        data-part="details"
+        class="m-0 max-w-[300px] text-[16px] leading-normal text-pretty text-body sm:text-[17px]"
       >
-        Create account
-      </.button>
+        {@option.details}
+      </p>
     </article>
     """
   end

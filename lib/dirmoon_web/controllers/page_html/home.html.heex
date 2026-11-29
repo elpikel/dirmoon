@@ -43,27 +43,11 @@
   </section>
 
   <section
-    id="existing-site"
-    class="mt-24 flex scroll-mt-8 flex-col items-center gap-12 text-center"
-  >
-    <div id="existing-site-heading" class="flex flex-col items-center gap-4">
-      <.eyebrow>Already have a website?</.eyebrow>
-      <h2 class="m-0 max-w-[760px] text-[clamp(28px,3.4vw,44px)] leading-[1.05] font-extrabold tracking-[-0.035em] text-balance text-ink">
-        Paste your address. Get a list of what to fix.
-      </h2>
-    </div>
-    <.site_scan_section id="existing-site" />
-  </section>
-
-  <section
     id="pricing"
     class="mt-24 flex scroll-mt-8 flex-col items-center gap-12 text-center"
   >
     <div id="pricing-heading" class="flex flex-col items-center gap-4">
       <.eyebrow>Pricing</.eyebrow>
-      <h2 class="m-0 max-w-[760px] text-[clamp(28px,3.4vw,44px)] leading-[1.05] font-extrabold tracking-[-0.035em] text-balance text-ink">
-        One research to try it, or a monthly plan.
-      </h2>
     </div>
     <.pricing_section id="pricing" />
   </section>
@@ -76,9 +60,6 @@
       Got an idea for this week?
       <:underline>Test it first.</:underline>
     </.headline>
-    <p class="m-0 max-w-[560px] text-[17px] leading-normal text-body">
-      Create an account with your email and describe your first idea.
-    </p>
     <.sign_up_form
       name={:closing}
       form={@sign_up_forms.closing}
