@@ -55,6 +55,8 @@ config :dirmoon, Dirmoon.PageSpeed.HTTP, base_url: "https://www.googleapis.com",
 config :dirmoon, Dirmoon.Repo, types: Dirmoon.Repo.PostgrexTypes
 config :dirmoon, Dirmoon.SearchConsole.Client.Google, req_options: []
 config :dirmoon, Dirmoon.WebPage.HTTP, req_options: []
+# Plausible Analytics, proxied through dirmoon's own domain. The host is set in prod.exs only.
+config :dirmoon, DirmoonWeb.AnalyticsController, plausible_host: nil, req_options: []
 
 # Configure the endpoint
 config :dirmoon, DirmoonWeb.Endpoint,

@@ -158,7 +158,10 @@ defmodule DirmoonWeb.PageHTML do
       id={"sign-up-form-#{@name}"}
       action={~p"/sign-up"}
       method="post"
-      class="flex w-full max-w-[640px] flex-col items-center gap-4 text-left"
+      class={[
+        "flex w-full max-w-[640px] flex-col items-center gap-4 text-left",
+        "plausible-event-name=Sign+Up plausible-event-form=#{@name}"
+      ]}
     >
       <input type="hidden" name="form" value={@name} />
       <.prompt_box class={[
@@ -475,7 +478,7 @@ defmodule DirmoonWeb.PageHTML do
         variant="dark"
         size="large"
         href="#closing"
-        class="mt-auto w-full"
+        class={["mt-auto w-full", "plausible-event-name=Pricing+Click plausible-event-option=#{@id}"]}
       >
         Create account
       </.button>

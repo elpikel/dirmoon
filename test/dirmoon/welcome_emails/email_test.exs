@@ -1,7 +1,6 @@
 defmodule Dirmoon.WelcomeEmails.EmailTest do
-  use Dirmoon.DataCase, async: false
+  use Dirmoon.DataCase, async: true
 
-  alias Dirmoon.Billing
   alias Dirmoon.WelcomeEmails.Email
 
   test "the Welcome goes to the User from dirmoon's sender with its subject" do
@@ -123,26 +122,15 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     end
   end
 
-  test "both emails show the prices and number of researches the config holds" do
-    use_offer(single_price: "17", monthly_price: "63", monthly_researches: 7)
-
+  test "neither email states a price: the pricing lives on the landing page and the plan screen" do
     for kind <- [:welcome, :guide] do
       email = :user |> build() |> Email.build(kind, links())
 
-      price_line = "One research costs $17. The monthly plan is $63 a month for 7 researches."
-      assert squish(email.text_body) =~ price_line
-      assert email |> html_document() |> LazyHTML.query("[data-part=content]") |> squish() =~ price_line
+      refute email.text_body =~ "$"
+      refute email.text_body =~ "costs"
+      refute email |> html_document() |> LazyHTML.query("body") |> squish() =~ "$"
+      refute email |> html_document() |> LazyHTML.query("body") |> squish() =~ "monthly plan"
     end
-  end
-
-  test "a monthly plan of one research says research in the singular" do
-    use_offer(monthly_researches: 1)
-    %{single_price: single_price, monthly_price: monthly_price} = Billing.offer()
-
-    email = :user |> build() |> Email.build(:welcome, links())
-
-    assert squish(email.text_body) =~
-             "One research costs $#{single_price}. The monthly plan is $#{monthly_price} a month for 1 research."
   end
 
   defp welcome_words(button) do
@@ -160,8 +148,6 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     Already have a website? Paste its address, and dirmoon also reads your site and lists what to fix first.
 
     #{button}
-
-    #{price_line()}
     """
   end
 
@@ -182,8 +168,6 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     Then pick the topic with the best rating, and dirmoon writes a brief for it: the plan and the text for one page, ready to hand to whoever builds your site.
 
     #{button}
-
-    #{price_line()}
     """
   end
 
@@ -191,18 +175,6 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
 
   defp guide_footer,
     do: "You get this email because you asked for two emails about using dirmoon. This was the second and last one."
-
-  defp price_line do
-    %{single_price: single_price, monthly_price: monthly_price, monthly_researches: monthly_researches} = Billing.offer()
-
-    "One research costs $#{single_price}. The monthly plan is $#{monthly_price} a month for #{monthly_researches} researches."
-  end
-
-  defp use_offer(overrides) do
-    configured = Application.fetch_env!(:dirmoon, Billing)
-    Application.put_env(:dirmoon, Billing, Keyword.merge(configured, overrides))
-    on_exit(fn -> Application.put_env(:dirmoon, Billing, configured) end)
-  end
 
   defp links do
     %{

@@ -62,7 +62,7 @@ Detected from `mix.exs` and `test/`. A tool marked "none" is never run or requir
 | Setting | Value |
 |---|---|
 | Router | `lib/dirmoon_web/router.ex` |
-| Path prefixes | `/` (landing, sign-up), `/users/*` (sign-in, settings), `/app` (signed-in app), `/webhooks/stripe` (Stripe's webhook), `/emails/stop/:token` (the Welcome Emails' stop link, no sign-in), `/dev` (LiveDashboard and mailbox preview, dev only) |
+| Path prefixes | `/` (landing, sign-up), `/users/*` (sign-in, settings), `/app` (signed-in app), `/webhooks/stripe` (Stripe's webhook), `/js/stats.js` and `/api/event` (the Plausible proxy, no pipeline), `/emails/stop/:token` (the Welcome Emails' stop link, no sign-in), `/dev` (LiveDashboard and mailbox preview, dev only) |
 | Pipelines (reviewer checks placement) | `:browser` (session, CSRF, secure headers, current scope), `:require_authenticated_user` (signed-in User; every `/app` route and Settings), `:redirect_if_user_is_authenticated` (sends a signed-in User from the landing page `GET /` and `POST /sign-up` to `/app`). `:webhook` (JSON only; no session, CSRF check or Scope; only `POST /webhooks/stripe`). `:one_click_stop` (HTML; no session, flash, CSRF check or Scope; only `POST /emails/stop/:token`); `GET /emails/stop/:token` is in `:browser` without sign-in plugs. `live_session :app` mounts `UserAuth :require_authenticated`. |
 | API docs for clients | none (no external API clients) |
 

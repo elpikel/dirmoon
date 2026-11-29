@@ -27,6 +27,13 @@ defmodule DirmoonWeb.UserLive.LoginTest do
     assert document |> LazyHTML.query("script[type='application/ld+json']") |> Enum.count() == 0
   end
 
+  test "the sign-in page loads no analytics script: only a page with a canonical address is counted", %{conn: conn} do
+    document = conn |> get(~p"/users/log-in") |> html_response(200) |> LazyHTML.from_document()
+
+    assert document |> LazyHTML.query("script#plausible-script") |> Enum.count() == 0
+    assert document |> LazyHTML.query("script[src='/js/stats.js']") |> Enum.count() == 0
+  end
+
   test "an email that already has a User gets a sign-in link", %{conn: conn} do
     user = insert(:user)
     {:ok, view, _html} = live(conn, ~p"/users/log-in")

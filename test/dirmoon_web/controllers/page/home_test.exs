@@ -103,6 +103,35 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     end
   end
 
+  test "the landing page loads the analytics script from dirmoon's own domain and sends its events there", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+    script = LazyHTML.query(document, "script#plausible-script[defer]")
+
+    assert LazyHTML.attribute(script, "src") == ["/js/stats.js"]
+    assert LazyHTML.attribute(script, "data-api") == ["/api/event"]
+    assert LazyHTML.attribute(script, "data-domain") == [DirmoonWeb.Endpoint.host()]
+  end
+
+  test "signing up and the pricing buttons are counted as named events, each saying which form or option", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    classes = fn selector ->
+      document |> LazyHTML.query(selector) |> LazyHTML.attribute("class") |> hd() |> String.split()
+    end
+
+    for form <- ["hero", "closing"] do
+      form_classes = classes.("form#sign-up-form-#{form}")
+      assert "plausible-event-name=Sign+Up" in form_classes
+      assert "plausible-event-form=#{form}" in form_classes
+    end
+
+    for option <- ["pricing-single-research", "pricing-monthly-plan"] do
+      button_classes = classes.("##{option}-sign-up")
+      assert "plausible-event-name=Pricing+Click" in button_classes
+      assert "plausible-event-option=#{option}" in button_classes
+    end
+  end
+
   test "the page names its one address and may be listed by search engines", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 

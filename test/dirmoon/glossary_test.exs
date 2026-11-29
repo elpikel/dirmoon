@@ -27,6 +27,8 @@ defmodule Dirmoon.GlossaryTest do
   @allowed_names %{
     # Columns of the handover's tables (`keywords`, `clusters`), and a list of
     # such column values.
+    # Erlang's own module name, where the analytics script is kept between requests.
+    "persistent_term" => "Erlang's :persistent_term module",
     "keyword_id" => "column run_keywords.keyword_id (and the other tables' keyword_id)",
     "keyword_ids" => "a list of keyword_id column values",
     "cluster_id" => "column run_keywords.cluster_id / pages.cluster_id",

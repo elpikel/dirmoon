@@ -3,7 +3,8 @@ defmodule Dirmoon.WelcomeEmails.Email do
   Builds a Welcome Email: the Welcome or the Guide, as HTML in the landing
   page's look (`Dirmoon.WelcomeEmails.Look`) with a plain-text copy of the same
   words. The words are held once, as blocks, and both bodies are written from
-  them. The price line comes from `Dirmoon.Billing.offer/0`.
+  them. They state no price: the pricing lives on the landing page and the
+  plan screen.
 
   `links` holds the absolute addresses the web layer makes: `app_url` (the
   button), `stop_url` (the User's stop page, also sent in the
@@ -12,18 +13,15 @@ defmodule Dirmoon.WelcomeEmails.Email do
   import Swoosh.Email
 
   alias Dirmoon.Accounts.User
-  alias Dirmoon.Billing
-  alias Dirmoon.Format
   alias Dirmoon.WelcomeEmails.Look
 
-  @research_forms %{one: "research", other: "researches"}
   @footer "You get this email because you asked for two emails about using dirmoon."
 
   @doc """
   The Welcome Email of the given kind (`:welcome` or `:guide`) for the User.
   """
   def build(%User{email: address}, kind, %{app_url: _, stop_url: stop_url, mark_url: _} = links) do
-    content = content(kind, price_line(Billing.offer()))
+    content = content(kind)
 
     new()
     |> to(address)
@@ -35,7 +33,7 @@ defmodule Dirmoon.WelcomeEmails.Email do
     |> header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
   end
 
-  defp content(:welcome, price_line) do
+  defp content(:welcome) do
     %{
       subject: "Welcome to dirmoon: test your first idea",
       preheader: "Thanks for creating a dirmoon account.",
@@ -59,14 +57,13 @@ defmodule Dirmoon.WelcomeEmails.Email do
           type: :paragraph,
           text: "Already have a website? Paste its address, and dirmoon also reads your site and lists what to fix first."
         },
-        %{type: :button, label: "Open dirmoon"},
-        %{type: :paragraph, text: price_line}
+        %{type: :button, label: "Open dirmoon"}
       ],
       footer: @footer
     }
   end
 
-  defp content(:guide, price_line) do
+  defp content(:guide) do
     %{
       subject: "Four checks before you build a business",
       preheader: "Most ideas fail because nobody was looking for them.",
@@ -107,16 +104,10 @@ defmodule Dirmoon.WelcomeEmails.Email do
           text:
             "Then pick the topic with the best rating, and dirmoon writes a brief for it: the plan and the text for one page, ready to hand to whoever builds your site."
         },
-        %{type: :button, label: "Test an idea"},
-        %{type: :paragraph, text: price_line}
+        %{type: :button, label: "Test an idea"}
       ],
       footer: @footer <> " This was the second and last one."
     }
-  end
-
-  defp price_line(%{single_price: single_price, monthly_price: monthly_price, monthly_researches: monthly_researches}) do
-    "One research costs $#{single_price}. The monthly plan is $#{monthly_price} a month for " <>
-      "#{monthly_researches} #{Format.plural(monthly_researches, @research_forms)}."
   end
 
   defp text(%{headline: headline, blocks: blocks, footer: footer}, %{app_url: app_url, stop_url: stop_url}) do

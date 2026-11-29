@@ -30,6 +30,10 @@ config :dirmoon, Dirmoon.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
 
+config :dirmoon, DirmoonWeb.AnalyticsController,
+  plausible_host: "plausible.test",
+  req_options: [plug: {Req.Test, DirmoonWeb.AnalyticsController}]
+
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
 config :dirmoon, DirmoonWeb.Endpoint,
