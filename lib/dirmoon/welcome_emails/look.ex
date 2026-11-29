@@ -1,6 +1,8 @@
 defmodule Dirmoon.WelcomeEmails.Look do
   @moduledoc """
-  The landing page's look, written the way email programs draw it: tables for
+  The look of every email dirmoon sends (the Welcome Emails and the sign-in
+  and email-change links of `Dirmoon.Accounts.UserNotifier`): the landing
+  page's look, written the way email programs draw it: tables for
   the layout, every style inline, the system sans font with Inter named first,
   the moon mark as a PNG loaded by address and literal colour values. Email
   programs ignore style sheets, CSS variables, web fonts and inline SVG, and
@@ -35,7 +37,8 @@ defmodule Dirmoon.WelcomeEmails.Look do
   @doc """
   The email's HTML: the page, the mark and wordmark, the white card holding
   the headline with its lime underline and the content blocks, and the muted
-  footer with the stop link.
+  footer, which ends with the stop link when `stop_url` is an address and
+  has none when it is `nil`.
 
   `content` holds `subject`, `preheader`, `headline` (`lead` and
   `underlined`), `blocks` (`:paragraph`, `:subheading`, `:steps`, `:checks`,
@@ -77,7 +80,7 @@ defmodule Dirmoon.WelcomeEmails.Look do
     <tr>
     <td data-part="footer" style="padding:24px 4px 0;font-size:13px;line-height:20px;color:#{@colours.text_muted};">
     #{escape(content.footer)}
-    <a href="#{escape(stop_url)}" style="color:#{@colours.text_muted};text-decoration:underline;">Stop these emails</a>
+    #{stop_link(stop_url)}
     </td>
     </tr>
     </table>
@@ -87,6 +90,12 @@ defmodule Dirmoon.WelcomeEmails.Look do
     </body>
     </html>
     """
+  end
+
+  defp stop_link(nil), do: ""
+
+  defp stop_link(stop_url) do
+    ~s(<a href="#{escape(stop_url)}" style="color:#{@colours.text_muted};text-decoration:underline;">Stop these emails</a>)
   end
 
   defp headline(%{lead: lead, underlined: underlined}) do
