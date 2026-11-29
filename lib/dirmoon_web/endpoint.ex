@@ -25,6 +25,9 @@ defmodule DirmoonWeb.Endpoint do
     from: :dirmoon,
     gzip: not code_reloading?,
     only: DirmoonWeb.static_paths(),
+    # In production the page links to the icons by their fingerprinted names
+    # (favicon-<hash>.ico), which the exact names in `only` don't match.
+    only_matching: ~w(favicon apple-touch-icon),
     raise_on_missing_only: code_reloading?
 
   # Code reloading can be explicitly enabled under the
