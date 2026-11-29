@@ -6,16 +6,13 @@ defmodule DirmoonWeb.PageHTML do
   no flash notices: what a form has to say is shown in the form.
 
   The landing page is in English, like the whole app (the audience is
-  global). Its example is a real research (Run 9 in the owner's dev
-  database, 24 Nov 2026, market Poland) with the Niche names translated:
-  every figure in it is what the keyword API returned, none is invented.
+  global). It names no example business and shows no example figures.
 
   The pricing section shows the two ways to pay, one research and the
   monthly plan, and what a research includes. Every price and number in it
   comes from `Dirmoon.Billing.offer/0` (the `Dirmoon.Billing` config) and
-  its words from `DirmoonWeb.OfferDisplay`, as on the plan screen; its
-  buttons lead to the closing sign-up
-  form, and paying happens later, on Stripe, once signed in.
+  its words from `DirmoonWeb.OfferDisplay`, as on the plan screen; paying
+  happens later, on Stripe, once signed in.
 
   See the `page_html` directory for all templates available.
   """
@@ -27,13 +24,6 @@ defmodule DirmoonWeb.PageHTML do
   embed_templates "page_html/*"
 
   @sign_up_form_names [:hero, :closing]
-
-  @example %{
-    best_niche_typed_per_month: "1,090",
-    best_niche_typed_per_day: "36",
-    best_niche_click_price: "$6.79",
-    best_niche_score: "7.7"
-  }
 
   @page_title "Validate your business idea with Google search data"
   @meta_description "Niche finder: test a business idea with real monthly search volume and keyword competition. " <>
@@ -184,8 +174,6 @@ defmodule DirmoonWeb.PageHTML do
   attr :id, :string, required: true
 
   defp journey(assigns) do
-    assigns = assign(assigns, :example, @example)
-
     ~H"""
     <div id={@id} class="relative mx-auto w-full max-w-[760px] text-left">
       <div
@@ -205,7 +193,7 @@ defmodule DirmoonWeb.PageHTML do
           title="How do I validate my business idea?"
         >
           <:lead>
-            Describe it in one sentence. dirmoon checks it against what people really search for on Google.
+            Describe your business idea in one sentence. dirmoon checks it against what people really search for on Google.
           </:lead>
         </.journey_stop>
 
@@ -215,7 +203,7 @@ defmodule DirmoonWeb.PageHTML do
           title="How do I know if people are searching for my business idea?"
         >
           <:lead>
-            dirmoon shows how many times a month people type it into Google. In the example, people look for skate rental <strong class="font-semibold text-ink">{@example.best_niche_typed_per_month} times a month</strong>: about {@example.best_niche_typed_per_day} times a day.
+            dirmoon shows how many times a month people search for your business idea on Google.
           </:lead>
         </.journey_stop>
 
@@ -225,7 +213,7 @@ defmodule DirmoonWeb.PageHTML do
           title="What would a Google Ads click cost for my idea?"
         >
           <:lead>
-            dirmoon shows what businesses pay Google for one ad click. For skate rental it is <strong class="font-semibold text-ink">{@example.best_niche_click_price}</strong>. A high price means a customer is worth money.
+            dirmoon shows what businesses pay Google for one ad click. A high price means a customer is worth money.
           </:lead>
         </.journey_stop>
 
@@ -235,7 +223,7 @@ defmodule DirmoonWeb.PageHTML do
           title="Who is on the first page of Google, and is the competition too strong?"
         >
           <:lead>
-            dirmoon lists every site on Google's first page and tells you how hard it is to get there. For skate rental: businesses like yours and big portals, so it will be a fight.
+            dirmoon lists every site on Google's first page and tells you how hard it is to get there.
           </:lead>
         </.journey_stop>
 
@@ -256,7 +244,7 @@ defmodule DirmoonWeb.PageHTML do
           title="What are my chances of a successful business?"
         >
           <:lead>
-            dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, or probably not worth it. Skate rental scored <strong class="font-semibold text-ink">{@example.best_niche_score} out of 10</strong>: worth it, but hard.
+            dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, or probably not worth it.
           </:lead>
           <p data-part="decision" class="m-0 max-w-[640px] text-[17px] leading-normal text-body">
             Then dirmoon writes the plan and the text for your page, ready to hand to whoever builds your site.

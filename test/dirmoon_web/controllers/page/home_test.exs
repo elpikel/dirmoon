@@ -367,7 +367,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert journey |> LazyHTML.query("[data-part=marker] .hero-flag-solid") |> Enum.count() == 0
   end
 
-  test "each of the traveller's questions is answered at its stop with the real example", %{conn: conn} do
+  test "each of the traveller's questions is answered at its stop, with no example business", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     answers =
@@ -377,16 +377,14 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
       )
 
     assert answers == [
-             "dirmoon shows how many times a month people type it into Google. In the example, people look for skate rental 1,090 times a month: about 36 times a day.",
-             "dirmoon shows what businesses pay Google for one ad click. For skate rental it is $6.79. A high price means a customer is worth money.",
-             "dirmoon lists every site on Google's first page and tells you how hard it is to get there. For skate rental: businesses like yours and big portals, so it will be a fight.",
+             "dirmoon shows how many times a month people search for your business idea on Google.",
+             "dirmoon shows what businesses pay Google for one ad click. A high price means a customer is worth money.",
+             "dirmoon lists every site on Google's first page and tells you how hard it is to get there.",
              "Ask, and dirmoon opens your competitors' pages and lists the prices they publish, each with a link."
            ]
 
-    assert document |> LazyHTML.query("#journey-steps-demand [data-part=lead] strong") |> Enum.map(&squish/1) ==
-             ["1,090 times a month"]
-
-    assert document |> LazyHTML.query("#journey-steps-click-price [data-part=lead] strong") |> squish() == "$6.79"
+    assert document |> LazyHTML.query("#journey [data-part=lead] strong") |> Enum.count() == 0
+    refute document |> LazyHTML.query("#journey") |> squish() =~ ~r/skate/i
   end
 
   test "each question appears exactly once on the page", %{conn: conn} do
@@ -424,12 +422,12 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     launch = LazyHTML.query(document, "#journey-steps-launch")
 
     assert launch |> LazyHTML.query("[data-part=lead]") |> squish() ==
-             "Describe it in one sentence. dirmoon checks it against what people really search for on Google."
+             "Describe your business idea in one sentence. dirmoon checks it against what people really search for on Google."
 
     assert launch |> LazyHTML.query("blockquote") |> Enum.count() == 0
   end
 
-  test "the last step answers with a score, a plain verdict and one real example, without a report mock-up",
+  test "the last step answers with a score, a plain verdict, without an example or a report mock-up",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
@@ -437,7 +435,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
 
     assert arrival |> LazyHTML.query("[data-part=lead]") |> squish() ==
              "dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, " <>
-               "or probably not worth it. Skate rental scored 7.7 out of 10: worth it, but hard."
+               "or probably not worth it."
 
     assert arrival |> LazyHTML.query("[data-part=decision]") |> Enum.map(&squish/1) == [
              "Then dirmoon writes the plan and the text for your page, ready to hand to whoever builds your site."
