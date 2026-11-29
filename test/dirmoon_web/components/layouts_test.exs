@@ -7,14 +7,15 @@ defmodule DirmoonWeb.LayoutsTest do
   alias Dirmoon.Accounts.Scope
   alias DirmoonWeb.Layouts
 
-  test "the app layout is a full-screen dark gray shell, not the dotted page with a nav card" do
+  test "the app layout is a full-screen light gray shell, not the dotted page with a nav card" do
     assigns = %{}
 
     document = parse(~H|<Layouts.app flash={%{}} context="results">
   <p id="content">Content</p>
 </Layouts.app>|)
 
-    assert has_class?(document, "[data-layout=app][data-surface=dark]", "bg-app")
+    assert has_class?(document, "[data-layout=app]", "bg-app")
+    assert document |> LazyHTML.query("[data-layout=app][data-surface=dark]") |> Enum.count() == 0
     assert has_class?(document, "[data-layout=app]", "text-on-app")
     assert has_class?(document, "[data-layout=app]", "min-h-screen")
     refute has_class?(document, "[data-layout=app]", "page-dots")
@@ -287,7 +288,7 @@ defmodule DirmoonWeb.LayoutsTest do
     refute document |> LazyHTML.query("script") |> LazyHTML.text() =~ "phx:theme"
   end
 
-  test "signed-in app screens and settings paint the page body the app's gray behind the dark shell", %{conn: conn} do
+  test "signed-in app screens and settings paint the page body the app's gray behind the shell", %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     insert(:market_country)
     insert(:market_language)

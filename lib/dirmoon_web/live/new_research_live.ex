@@ -185,7 +185,7 @@ defmodule DirmoonWeb.NewResearchLive do
                     :for={error <- @service_errors}
                     class="m-0 flex items-center gap-2 text-sm text-on-app"
                   >
-                    <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-warn" />{error}
+                    <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-app-warn" />{error}
                   </p>
                 </fieldset>
               </div>
@@ -294,7 +294,7 @@ defmodule DirmoonWeb.NewResearchLive do
                 role="alert"
                 class="m-0 flex items-start gap-2 border-t border-app-line px-[26px] py-3.5 text-sm leading-normal text-on-app max-sm:px-5"
               >
-                <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-warn" />
+                <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-app-warn" />
                 {@markets_problem}
               </p>
               <p
@@ -303,7 +303,7 @@ defmodule DirmoonWeb.NewResearchLive do
                 role="alert"
                 class="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-app-line px-[26px] py-3.5 text-sm leading-normal text-on-app max-sm:px-5"
               >
-                <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-warn" />
+                <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-app-warn" />
                 <span>You have no research left.</span>
                 <.link
                   id="plan-link"
@@ -363,7 +363,7 @@ defmodule DirmoonWeb.NewResearchLive do
             >
               <.link
                 navigate={row.path}
-                class="flex min-h-target-min flex-col gap-1.5 px-[18px] py-3.5 text-on-app no-underline transition-colors duration-150 hover:bg-app-raised focus-visible:bg-app-raised focus-visible:outline-none"
+                class="flex min-h-target-min flex-col gap-1.5 px-[18px] py-3.5 text-on-app no-underline transition-colors duration-150 hover:bg-app-selected focus-visible:bg-app-selected focus-visible:outline-none"
               >
                 <span class="text-sm font-medium">{row.short_description}</span>
                 <span class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-on-app-muted">
@@ -558,7 +558,7 @@ defmodule DirmoonWeb.NewResearchLive do
         role="alert"
         class="m-0 flex min-w-0 items-start gap-2 text-sm leading-normal break-words text-on-app"
       >
-        <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-warn" />{@read_site_error}
+        <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-app-warn" />{@read_site_error}
       </p>
       <.search_console_note :if={@existing_site?} connection={@connection} />
     </div>

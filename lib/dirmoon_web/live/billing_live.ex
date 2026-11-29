@@ -53,7 +53,7 @@ defmodule DirmoonWeb.BillingLive do
             <.icon
               :if={@plan_state.problem?}
               name="hero-exclamation-circle"
-              class="mt-0.5 size-5 shrink-0 text-warn"
+              class="mt-0.5 size-5 shrink-0 text-app-warn"
             />
             <span>{@plan_state.sentence}</span>
           </p>
@@ -106,7 +106,7 @@ defmodule DirmoonWeb.BillingLive do
                 id="monthly-plan-current"
                 class="m-0 flex min-h-target-min items-center gap-2 text-sm font-medium text-on-app-2"
               >
-                <.icon name="hero-check-circle" class="size-5 shrink-0 text-accent" />
+                <.icon name="hero-check-circle" class="size-5 shrink-0 text-app-good" />
                 This is your plan.
               </p>
             </:action>
@@ -166,7 +166,7 @@ defmodule DirmoonWeb.BillingLive do
       <.icon
         :if={@notice == :received}
         name="hero-check-circle"
-        class="mt-0.5 size-5 shrink-0 text-accent"
+        class="mt-0.5 size-5 shrink-0 text-app-good"
       />
       <.icon
         :if={@notice == :may_be_counted}

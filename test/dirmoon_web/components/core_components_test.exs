@@ -24,7 +24,7 @@ defmodule DirmoonWeb.CoreComponentsTest do
     assert document |> LazyHTML.query("p") |> LazyHTML.text() |> String.trim() == "za krótki"
   end
 
-  test "an input in the app has a light label, a dark gray field and errors readable on the app gray" do
+  test "an input in the app has a label, a white field and errors readable on the app gray" do
     assigns = %{}
 
     document =

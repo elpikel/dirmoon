@@ -119,7 +119,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
     assert has_element?(view, "#niches li:nth-child(2)#niche-row-#{first.id}")
-    assert has_element?(view, "#niche-row-#{first.id} [data-part=advice].text-accent", "Worth a try")
+    assert has_element?(view, "#niche-row-#{first.id} [data-part=advice].text-app-good", "Worth a try")
 
     assert has_element?(
              view,
@@ -143,7 +143,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#niche-row-#{niche.id} [data-part=advice].text-warn", "Worth it, but hard")
+    assert has_element?(view, "#niche-row-#{niche.id} [data-part=advice].text-app-warn", "Worth it, but hard")
 
     assert has_element?(
              view,
@@ -151,7 +151,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              "Typed 20 times a month · strong competition, hard to get onto Google's first page"
            )
 
-    assert has_element?(view, "#niche-advice[data-kind=hard] #niche-advice-label.text-warn", "Worth it, but hard")
+    assert has_element?(view, "#niche-advice[data-kind=hard] #niche-advice-label.text-app-warn", "Worth it, but hard")
 
     assert has_element?(
              view,
@@ -206,7 +206,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
     assert has_element?(view, "#niche-detail", "topic · 2 searches · rating 6 out of 10")
-    assert has_element?(view, "#niche-advice[data-kind=worth] #niche-advice-label.text-accent", "Worth a try")
+    assert has_element?(view, "#niche-advice[data-kind=worth] #niche-advice-label.text-app-good", "Worth a try")
 
     assert has_element?(
              view,
@@ -1218,7 +1218,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     assert has_element?(
              view,
-             "#competitor-prices-error.text-warn",
+             "#competitor-prices-error.text-app-warn",
              "I couldn't check the prices: No OpenAI API key"
            )
 

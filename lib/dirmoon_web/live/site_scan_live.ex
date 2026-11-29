@@ -37,9 +37,9 @@ defmodule DirmoonWeb.SiteScanLive do
 
   @level_marker_classes %{
     problem: "bg-warn text-ink border-warn",
-    warning: "border-warn text-warn",
+    warning: "border-app-warn text-app-warn",
     not_checked: "border-app-line-strong text-on-app-muted",
-    good: "border-accent text-accent"
+    good: "border-app-good text-app-good"
   }
 
   @impl true
@@ -100,7 +100,7 @@ defmodule DirmoonWeb.SiteScanLive do
             id="site-scan-failed"
             class="flex min-w-0 flex-col items-start gap-3 rounded-tile border border-warn bg-app-raised px-4 py-4"
           >
-            <span class="max-w-full min-w-0 text-[17px] leading-snug font-bold break-words text-warn">
+            <span class="max-w-full min-w-0 text-[17px] leading-snug font-bold break-words text-app-warn">
               {if(@stale?,
                 do: "My reading of your site stopped part-way.",
                 else: "I couldn't read #{HostName.to_unicode(@run.domain)}."
@@ -170,7 +170,7 @@ defmodule DirmoonWeb.SiteScanLive do
               id={"question-#{question.question}-fine"}
               class="rounded-tile border border-app-line bg-app-raised/40"
             >
-              <summary class="flex min-h-target-min cursor-pointer items-center px-4 text-sm font-medium text-accent">
+              <summary class="flex min-h-target-min cursor-pointer items-center px-4 text-sm font-medium text-app-good">
                 What's fine ({length(question.fine)})
               </summary>
               <div class="flex flex-col gap-3 border-t border-app-line p-3">
@@ -449,9 +449,9 @@ defmodule DirmoonWeb.SiteScanLive do
 
   defp level_marker_class(level), do: Map.fetch!(@level_marker_classes, level)
 
-  defp level_text_class(:good), do: "text-accent"
+  defp level_text_class(:good), do: "text-app-good"
   defp level_text_class(:not_checked), do: "text-on-app-muted"
-  defp level_text_class(_problem_or_warning), do: "text-warn"
+  defp level_text_class(_problem_or_warning), do: "text-app-warn"
 
   defp redirect_not_found(socket) do
     socket

@@ -10,16 +10,18 @@ defmodule DirmoonWeb.UITest do
   @underline_path "M4 14 C 120 4, 240 22, 360 12 S 540 6, 596 12"
 
   @app_surface_tokens %{
-    "--app-bg" => "#222326",
-    "--app-chrome" => "#1C1D1F",
-    "--app-raised" => "#2A2B2F",
-    "--app-selected" => "#323338",
-    "--app-field" => "#1E1F22",
-    "--app-line" => "#36373C",
-    "--app-line-strong" => "#4A4B51",
-    "--on-app" => "#ECECED",
-    "--on-app-2" => "#C2C3C7",
-    "--on-app-muted" => "#8D8F95"
+    "--app-bg" => "#F3F4F2",
+    "--app-chrome" => "#FBFBFA",
+    "--app-raised" => "#FFFFFF",
+    "--app-selected" => "#ECEDEB",
+    "--app-field" => "#FFFFFF",
+    "--app-line" => "#E4E5E3",
+    "--app-line-strong" => "#C9CCCF",
+    "--on-app" => "#171A21",
+    "--on-app-2" => "#3D4246",
+    "--on-app-muted" => "#5C6166",
+    "--app-good" => "#47700A",
+    "--app-warn" => "#8F5200"
   }
 
   @slate_utility ~r/[a-z]-(?:on-)?slate\b/
@@ -272,7 +274,7 @@ defmodule DirmoonWeb.UITest do
       <UI.run_status id="running" status={:running} label="In progress" />
       """)
 
-    assert has_class?(document, "#failed", "text-warn")
+    assert has_class?(document, "#failed", "text-app-warn")
     assert document |> LazyHTML.query("#failed .hero-exclamation-triangle") |> Enum.count() == 1
     assert has_class?(document, "#stopped", "text-on-app-muted")
     assert has_class?(document, "#running", "rounded-pill")
@@ -287,7 +289,7 @@ defmodule DirmoonWeb.UITest do
     assert has_class?(document, "#tile", "bg-app-raised")
     assert document |> LazyHTML.query("#tile [data-part=label]") |> LazyHTML.text() == "Average CPC"
     assert document |> LazyHTML.query("#tile [data-part=value]") |> LazyHTML.text() == "[CPC]"
-    assert has_class?(document, "#tile [data-part=value]", "text-accent")
+    assert has_class?(document, "#tile [data-part=value]", "text-app-good")
   end
 
   test "a stat tile without highlight draws the value in the app's primary text" do
@@ -296,7 +298,7 @@ defmodule DirmoonWeb.UITest do
     document = parse(~H|<UI.stat_tile id="tile" label="Average CPC" value="[CPC]" />|)
 
     assert has_class?(document, "#tile [data-part=value]", "text-on-app")
-    refute has_class?(document, "#tile [data-part=value]", "text-accent")
+    refute has_class?(document, "#tile [data-part=value]", "text-app-good")
   end
 
   test "the prompt box on the landing page is white with an ink border and the lime edge" do
@@ -380,7 +382,9 @@ defmodule DirmoonWeb.UITest do
           {"--app-line-strong", "app-line-strong"},
           {"--on-app", "on-app"},
           {"--on-app-2", "on-app-2"},
-          {"--on-app-muted", "on-app-muted"}
+          {"--on-app-muted", "on-app-muted"},
+          {"--app-good", "app-good"},
+          {"--app-warn", "app-warn"}
         ] do
       assert stylesheet =~ "--color-#{utility}: var(#{name});", "#{name} is not mapped to #{utility}"
     end

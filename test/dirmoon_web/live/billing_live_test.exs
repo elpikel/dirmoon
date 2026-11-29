@@ -175,7 +175,7 @@ defmodule DirmoonWeb.BillingLiveTest do
                "The last payment for your monthly plan didn't go through. Update your card in Manage plan."
              )
 
-      assert has_element?(view, "#plan-state .text-warn")
+      assert has_element?(view, "#plan-state .text-app-warn")
       assert has_element?(view, "#manage-plan")
     end
   end
@@ -204,7 +204,7 @@ defmodule DirmoonWeb.BillingLiveTest do
                "Your monthly plan needs your attention. Open Manage plan to see why."
              )
 
-      assert has_element?(view, "#plan-state .text-warn")
+      assert has_element?(view, "#plan-state .text-app-warn")
       refute has_element?(view, "#monthly-plan-checkout")
     end
   end

@@ -145,7 +145,7 @@ defmodule DirmoonWeb.UI do
         sidebar_variant_class(@variant),
         if(@active,
           do: "bg-app-selected font-semibold text-on-app",
-          else: "text-on-app-2 hover:bg-app-raised hover:text-on-app"
+          else: "text-on-app-2 hover:bg-app-selected hover:text-on-app"
         ),
         @class
       ]}
@@ -405,7 +405,7 @@ defmodule DirmoonWeb.UI do
 
   def run_status(%{status: :failed} = assigns) do
     ~H"""
-    <span id={@id} class="flex items-center gap-1.5 text-warn">
+    <span id={@id} class="flex items-center gap-1.5 text-app-warn">
       <.icon name="hero-exclamation-triangle" class="size-[13px]" />{@label}
     </span>
     """
@@ -451,7 +451,7 @@ defmodule DirmoonWeb.UI do
         data-part="value"
         class={[
           "text-[26px] font-extrabold tracking-[-0.03em]",
-          if(@highlight, do: "text-accent", else: "text-on-app")
+          if(@highlight, do: "text-app-good", else: "text-on-app")
         ]}
       >{@value}</span>
     </div>
@@ -480,7 +480,7 @@ defmodule DirmoonWeb.UI do
       <.link
         id={@link_id}
         navigate={~p"/app/runs/#{@run}"}
-        class="inline-flex min-h-target-min items-center font-medium text-accent underline underline-offset-4"
+        class="inline-flex min-h-target-min items-center font-medium text-app-good underline underline-offset-4"
       >
         Go to the research
       </.link>
@@ -502,7 +502,7 @@ defmodule DirmoonWeb.UI do
   defp button_variant_class("lime"), do: "border-0 bg-accent font-semibold text-ink hover:brightness-105"
 
   defp button_variant_class("outline"),
-    do: "border border-app-line-strong bg-transparent font-medium text-on-app hover:bg-app-raised"
+    do: "border border-app-line-strong bg-transparent font-medium text-on-app hover:bg-app-selected"
 
   defp button_variant_class("ghost"), do: "border-0 bg-transparent font-medium text-on-app-muted hover:text-on-app"
 
@@ -514,7 +514,7 @@ defmodule DirmoonWeb.UI do
       "border border-dashed border-app-line-strong bg-transparent px-3 font-medium text-on-app-2 hover:border-on-app-muted hover:text-on-app"
 
   defp chip_variant_class("outline"),
-    do: "border border-app-line-strong bg-transparent px-3.5 text-on-app-2 hover:bg-app-raised hover:text-on-app"
+    do: "border border-app-line-strong bg-transparent px-3.5 text-on-app-2 hover:bg-app-selected hover:text-on-app"
 
   defp prompt_box_surface_class("light"), do: "border-[1.5px] border-ink bg-white shadow-prompt"
   defp prompt_box_surface_class("app"), do: "border border-app-line-strong bg-app-raised"

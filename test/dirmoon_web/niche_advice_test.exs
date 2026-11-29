@@ -10,7 +10,7 @@ defmodule DirmoonWeb.NicheAdviceTest do
         summary(%{score: "4.0", competition: %{verdict: :medium, holders: "big portals, businesses like yours"}})
       )
 
-    assert %{kind: :worth, label: "Worth a try", class: "text-accent"} = advice
+    assert %{kind: :worth, label: "Worth a try", class: "text-app-good"} = advice
 
     assert advice.competition ==
              "Medium competition: Google's first page is a mix of big portals, businesses like yours. Getting onto it is possible, but not at once."
@@ -22,7 +22,7 @@ defmodule DirmoonWeb.NicheAdviceTest do
         summary(%{score: "8.1", competition: %{verdict: :strong, holders: "businesses like yours, big portals"}})
       )
 
-    assert %{kind: :hard, label: "Worth it, but hard", class: "text-warn"} = advice
+    assert %{kind: :hard, label: "Worth it, but hard", class: "text-app-warn"} = advice
 
     assert advice.competition ==
              "Strong competition: Google's first page today holds mostly businesses like yours, big portals. Getting onto it will be hard and slow."

@@ -28,19 +28,23 @@
   --warn: #F2B66B;
   --accent: #B8F04A;          /* lime: one primary action per view, status 'done', the headline underline */
 
-  /* ---- App surface (owner-approved addition, 2026-11-24) ----
-     Neutral graphite grays for the signed-in app, which is no longer slate. The landing
-     page's dark panel and the produced page keep the --slate tokens above. */
-  --app-bg: #222326;          /* working area */
-  --app-chrome: #1C1D1F;      /* top bar, sidebar, demo strip */
-  --app-raised: #2A2B2F;      /* cards, status row, selected column */
-  --app-selected: #323338;    /* selected row, active nav item, chips */
-  --app-field: #1E1F22;       /* inputs */
-  --app-line: #36373C;        /* hairlines */
-  --app-line-strong: #4A4B51; /* control borders, hover */
-  --on-app: #ECECED;          /* primary text */
-  --on-app-2: #C2C3C7;        /* secondary text */
-  --on-app-muted: #8D8F95;    /* tertiary text, mono labels */
+  /* ---- App surface (owner-approved addition, 2026-11-24; made light 2026-11-29) ----
+     The signed-in app in the landing page's light palette: the first ten repeat handover
+     values under app names, so the app can change without touching the landing page.
+     The last two are the only new colours: lime and amber are too pale to read as text
+     on a light surface, so signal text uses a darker shade of each. */
+  --app-bg: #F3F4F2;          /* working area (= --page-alt) */
+  --app-chrome: #FBFBFA;      /* top bar, sidebar, demo strip (= --page) */
+  --app-raised: #FFFFFF;      /* cards, status row, selected column (= --white) */
+  --app-selected: #ECEDEB;    /* selected row, active nav item, hover (= --chip) */
+  --app-field: #FFFFFF;       /* inputs (= --white) */
+  --app-line: #E4E5E3;        /* hairlines (= --line) */
+  --app-line-strong: #C9CCCF; /* control borders, hover (= --line-strong) */
+  --on-app: #171A21;          /* primary text (= --ink) */
+  --on-app-2: #3D4246;        /* secondary text (= --text) */
+  --on-app-muted: #5C6166;    /* tertiary text, mono labels (= --text-muted) */
+  --app-good: #47700A;        /* signal text: worth a try, done, good (dark lime) */
+  --app-warn: #8F5200;        /* signal text: strong competition, errors (dark amber) */
 
   --font-sans: Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;

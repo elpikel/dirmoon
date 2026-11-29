@@ -56,7 +56,7 @@ defmodule DirmoonWeb.RunsLive do
           >
             <.link
               navigate={row.path}
-              class="flex min-h-target-min flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-4 text-on-app no-underline transition-colors duration-150 hover:bg-app-raised focus-visible:bg-app-raised focus-visible:outline-none"
+              class="flex min-h-target-min flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-4 text-on-app no-underline transition-colors duration-150 hover:bg-app-selected focus-visible:bg-app-selected focus-visible:outline-none"
             >
               <span class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
                 <span class="text-[15px] font-semibold">{row.short_description}</span>

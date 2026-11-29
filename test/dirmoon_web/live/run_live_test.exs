@@ -115,8 +115,8 @@ defmodule DirmoonWeb.RunLiveTest do
     )
 
     assert has_element?(view, "#checked-phrases [data-verdict=weak]", weak_phrase.phrase)
-    assert has_element?(view, "#checked-phrases [data-verdict=weak] .text-accent", "guides and blogs, forums")
-    assert has_element?(view, "#checked-phrases [data-verdict=strong] .text-warn", "businesses like yours")
+    assert has_element?(view, "#checked-phrases [data-verdict=weak] .text-app-good", "guides and blogs, forums")
+    assert has_element?(view, "#checked-phrases [data-verdict=strong] .text-app-warn", "businesses like yours")
   end
 
   test "only the eight latest checked Phrases are listed, newest first", %{conn: conn} do

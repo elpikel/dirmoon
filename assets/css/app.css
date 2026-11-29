@@ -52,7 +52,7 @@
      --warn               -> warn
      --accent             -> accent
 
-   App surface colour (the signed-in app's neutral grays)
+   App surface colour (the signed-in app, in the landing page's light palette)
      --app-bg             -> app
      --app-chrome         -> app-chrome
      --app-raised         -> app-raised
@@ -63,6 +63,8 @@
      --on-app             -> on-app
      --on-app-2           -> on-app-2
      --on-app-muted       -> on-app-muted
+     --app-good           -> app-good
+     --app-warn           -> app-warn
 
    Font family: font-sans (the default body font) and font-mono read
    --font-sans and --font-mono from tokens.css directly.
@@ -105,6 +107,8 @@
   --color-on-app: var(--on-app);
   --color-on-app-2: var(--on-app-2);
   --color-on-app-muted: var(--on-app-muted);
+  --color-app-good: var(--app-good);
+  --color-app-warn: var(--app-warn);
 
   --radius-chip: var(--radius-chip);
   --radius-control: var(--radius-control);

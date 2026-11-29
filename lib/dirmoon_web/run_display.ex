@@ -127,9 +127,9 @@ defmodule DirmoonWeb.RunDisplay do
   strong in the warning colour, medium in the secondary text colour, an
   unchecked one (nil) muted.
   """
-  def verdict_class(:weak), do: "text-accent"
+  def verdict_class(:weak), do: "text-app-good"
   def verdict_class(:medium), do: "text-on-app-2"
-  def verdict_class(:strong), do: "text-warn"
+  def verdict_class(:strong), do: "text-app-warn"
   def verdict_class(nil), do: "text-on-app-muted"
 
   @doc """

@@ -52,7 +52,7 @@ defmodule DirmoonWeb.PagesLive do
           >
             <.link
               navigate={row.path}
-              class="flex min-h-target-min flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-4 text-on-app no-underline transition-colors duration-150 hover:bg-app-raised focus-visible:bg-app-raised focus-visible:outline-none"
+              class="flex min-h-target-min flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-4 text-on-app no-underline transition-colors duration-150 hover:bg-app-selected focus-visible:bg-app-selected focus-visible:outline-none"
             >
               <span class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
                 <span id={"#{dom_id}-title"} class="text-[15px] font-semibold">{row.title}</span>
@@ -98,7 +98,7 @@ defmodule DirmoonWeb.PagesLive do
 
   defp page_status(%{status: :failed} = assigns) do
     ~H"""
-    <span id={@id} class="flex items-center gap-1.5 text-warn">
+    <span id={@id} class="flex items-center gap-1.5 text-app-warn">
       <.icon name="hero-exclamation-triangle" class="size-[13px]" />{@label}
     </span>
     """

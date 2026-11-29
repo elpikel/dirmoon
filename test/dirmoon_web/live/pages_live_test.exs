@@ -46,7 +46,7 @@ defmodule DirmoonWeb.PagesLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/pages")
 
-    assert has_element?(view, "#pages-#{page.id}-status.text-warn", "Failed")
+    assert has_element?(view, "#pages-#{page.id}-status.text-app-warn", "Failed")
   end
 
   test "each page links to its page screen", %{conn: conn} do

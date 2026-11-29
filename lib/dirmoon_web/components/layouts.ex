@@ -3,7 +3,8 @@ defmodule DirmoonWeb.Layouts do
   The embedded root template plus the app, landing and auth layouts, and the
   flash group they render. The landing and auth layouts sit on the dotted
   page background (`page-dots`) from `docs/design/README.md` section 8.2; the
-  signed-in app is a full-screen dark shell in the neutral gray app tokens
+  signed-in app is a full-screen light shell in the app tokens, which repeat
+  the landing page's palette
   (owner's decisions, see `docs/MEMORY.md`).
   """
   use DirmoonWeb, :html
@@ -11,9 +12,9 @@ defmodule DirmoonWeb.Layouts do
   embed_templates "layouts/*"
 
   @doc """
-  Mounts a LiveView that renders in the dark app shell: the root layout then
+  Mounts a LiveView that renders in the app shell: the root layout then
   paints the `<body>` in the app's working-area gray, so scrolling past the
-  shell's edge never shows the light page. Other pages keep the light page
+  shell's edge never shows the lighter page. Other pages keep the page
   background.
 
       live_session :app, on_mount: [{DirmoonWeb.Layouts, :app_body}] do
@@ -23,9 +24,9 @@ defmodule DirmoonWeb.Layouts do
   end
 
   @doc """
-  Renders the signed-in app shell: one dark gray tool filling the window.
-  The chrome (top bar and sidebar) is the darkest gray, the working area one
-  step lighter and the status row lighter again.
+  Renders the signed-in app shell: one light tool filling the window.
+  The working area is the landing page's light gray, the chrome (top bar and
+  sidebar) its off-white, and cards and the status row white.
   A slim top bar (the moon mark, "dirmoon / <context>" in mono, and the
   user's email with "Settings" and "Log out"), a sidebar ("New research",
   "Results", "Briefs", "Plan"), the status row (moon mark, the screen's first-person
@@ -73,7 +74,6 @@ defmodule DirmoonWeb.Layouts do
     ~H"""
     <div
       data-layout="app"
-      data-surface="dark"
       class="flex min-h-screen flex-col bg-app font-sans text-on-app"
     >
       <.demo_data_banner :if={@demo_services != []} services={@demo_services} />
@@ -88,7 +88,7 @@ defmodule DirmoonWeb.Layouts do
             aria-label="dirmoon"
             class="flex min-h-target-min flex-none items-center gap-2.5 text-on-app no-underline"
           >
-            <.moon_mark tone="accent" size={16} />
+            <.moon_mark size={16} />
             <span aria-hidden="true">dirmoon</span>
           </.link>
           <span id="app-context" class="min-w-0 truncate">/ {@context}</span>
@@ -109,7 +109,7 @@ defmodule DirmoonWeb.Layouts do
             active={@active == :new_research}
             class="min-[860px]:mb-3"
           >
-            <.icon name="hero-plus-mini" class="size-4 flex-none text-accent" /> New research
+            <.icon name="hero-plus-mini" class="size-4 flex-none text-app-good" /> New research
           </.app_sidebar_link>
           <.app_sidebar_link
             :for={link <- @sidebar_links}
@@ -128,7 +128,7 @@ defmodule DirmoonWeb.Layouts do
             role="status"
             class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-app-line bg-app-raised px-5 py-3.5 max-sm:px-4"
           >
-            <.moon_mark tone="accent" size={26} />
+            <.moon_mark size={26} />
             <span class="min-w-0 flex-[1_1_240px] text-[15px] font-medium break-words">
               {render_slot(@status)}
             </span>
@@ -247,7 +247,7 @@ defmodule DirmoonWeb.Layouts do
       role="status"
       class="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 border-b border-app-line bg-app-chrome px-4 py-1.5 text-center text-xs text-on-app-2"
     >
-      <span class="font-mono text-[11px] font-medium tracking-[0.1em] text-accent">TEST DATA</span>
+      <span class="font-mono text-[11px] font-medium tracking-[0.1em] text-app-good">TEST DATA</span>
       <span id="demo-data-services">Demo data instead of real data: {Enum.join(
         @services,
         ", "

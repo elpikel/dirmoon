@@ -18,7 +18,7 @@ defmodule DirmoonWeb.NicheAdvice do
     unscored: "Not rated yet"
   }
 
-  @classes %{worth: "text-accent", hard: "text-warn", low: "text-on-app-muted", unscored: "text-on-app-muted"}
+  @classes %{worth: "text-app-good", hard: "text-app-warn", low: "text-on-app-muted", unscored: "text-on-app-muted"}
 
   @time_forms %{one: "time", other: "times"}
 

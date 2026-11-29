@@ -199,7 +199,7 @@ defmodule DirmoonWeb.PageLive do
                 >
                   <input type="hidden" name="brief[sections_sort][]" value={section.index} />
                   <div class="flex items-start gap-3">
-                    <span class="pt-[30px] font-mono text-[11px] text-accent">
+                    <span class="pt-[30px] font-mono text-[11px] text-app-good">
                       {section_number(section.index)}
                     </span>
                     <div class="flex min-w-0 flex-1 flex-col gap-3">
@@ -271,7 +271,7 @@ defmodule DirmoonWeb.PageLive do
                 :for={message <- field_errors(@form[:sections])}
                 class="m-0 flex items-center gap-2 text-sm text-on-app"
               >
-                <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-warn" />{message}
+                <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-app-warn" />{message}
               </p>
             </div>
             <button
@@ -280,7 +280,7 @@ defmodule DirmoonWeb.PageLive do
               name="brief[sections_sort][]"
               value="new"
               phx-click={JS.dispatch("change")}
-              class="inline-flex min-h-target-min cursor-pointer items-center justify-center gap-2 rounded-control border border-dashed border-app-line-strong bg-transparent px-4 text-sm font-medium text-on-app-2 transition-colors duration-150 hover:bg-app-raised hover:text-on-app"
+              class="inline-flex min-h-target-min cursor-pointer items-center justify-center gap-2 rounded-control border border-dashed border-app-line-strong bg-transparent px-4 text-sm font-medium text-on-app-2 transition-colors duration-150 hover:bg-app-selected hover:text-on-app"
             >
               <.icon name="hero-plus-mini" class="size-4" /> Add question
             </button>
@@ -394,7 +394,7 @@ defmodule DirmoonWeb.PageLive do
         data-saved={@saved?}
         class={[
           "flex items-center gap-1.5 font-mono text-[11px]",
-          if(@saved?, do: "text-on-app-muted", else: "text-warn")
+          if(@saved?, do: "text-on-app-muted", else: "text-app-warn")
         ]}
       >
         <.icon
@@ -411,7 +411,7 @@ defmodule DirmoonWeb.PageLive do
     ~H"""
     <div id="page-writing" class="flex flex-col items-start gap-3 px-7 py-10 max-sm:px-5">
       <span class="flex items-center gap-2.5 text-[22px] leading-snug font-bold">
-        <.icon name="hero-arrow-path" class="size-5 motion-safe:animate-spin text-accent" />
+        <.icon name="hero-arrow-path" class="size-5 motion-safe:animate-spin text-app-good" />
         I'm writing the brief for this topic.
       </span>
       <p class="m-0 max-w-[560px] text-[15px] leading-normal text-on-app-2">

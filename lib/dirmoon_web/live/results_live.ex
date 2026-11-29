@@ -349,7 +349,7 @@ defmodule DirmoonWeb.ResultsLive do
     <.link
       id={@id}
       navigate={@navigate}
-      class="flex min-h-target-min items-start justify-between gap-3 rounded-[8px] px-3 py-2.5 text-sm font-medium text-on-app-muted no-underline transition-colors duration-150 hover:bg-app-raised hover:text-on-app"
+      class="flex min-h-target-min items-start justify-between gap-3 rounded-[8px] px-3 py-2.5 text-sm font-medium text-on-app-muted no-underline transition-colors duration-150 hover:bg-app-selected hover:text-on-app"
     >
       <span class="flex flex-col gap-0.5">
         <span>{@label}</span>
@@ -386,7 +386,7 @@ defmodule DirmoonWeb.ResultsLive do
         "flex min-h-target-min items-start justify-between gap-3 rounded-[8px] px-3 py-2.5 text-sm font-medium no-underline transition-colors duration-150",
         if(@active,
           do: "bg-app-selected text-on-app",
-          else: "text-on-app-muted hover:bg-app-raised hover:text-on-app"
+          else: "text-on-app-muted hover:bg-app-selected hover:text-on-app"
         )
       ]}
     >
@@ -424,7 +424,7 @@ defmodule DirmoonWeb.ResultsLive do
           data-selected={row.selected?}
           class={[
             "flex min-h-target-min flex-col gap-2 px-[18px] py-4 no-underline transition-colors duration-150",
-            if(row.selected?, do: "bg-app-raised", else: "hover:bg-app-raised")
+            if(row.selected?, do: "bg-app-selected", else: "hover:bg-app-selected")
           ]}
         >
           <span data-part="advice" class={["text-xs font-medium", row.advice_class]}>
@@ -497,7 +497,7 @@ defmodule DirmoonWeb.ResultsLive do
     <span
       id={@id}
       data-part="quick-win"
-      class="rounded-pill border border-accent px-[7px] py-px font-mono text-[10px] leading-4 whitespace-nowrap text-accent"
+      class="rounded-pill border border-app-good px-[7px] py-px font-mono text-[10px] leading-4 whitespace-nowrap text-app-good"
     >
       quick win
     </span>
@@ -922,7 +922,7 @@ defmodule DirmoonWeb.ResultsLive do
       <p
         :if={@price_check && @price_check.status == :failed}
         id="competitor-prices-error"
-        class="m-0 text-sm leading-normal text-warn"
+        class="m-0 text-sm leading-normal text-app-warn"
       >
         I couldn't check the prices: {@price_check.error}
       </p>

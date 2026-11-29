@@ -83,7 +83,7 @@ defmodule DirmoonWeb.RunLive do
               <span
                 :if={step.status == :failed and step.error}
                 id={"step-#{step.number}-error"}
-                class="text-xs text-warn"
+                class="text-xs text-app-warn"
               >
                 {step.error}
               </span>
@@ -119,7 +119,7 @@ defmodule DirmoonWeb.RunLive do
             <.link
               id="run-site-scan-link"
               navigate={~p"/app/runs/#{@run}/site"}
-              class="inline-flex min-h-target-min items-center font-medium text-accent underline underline-offset-4"
+              class="inline-flex min-h-target-min items-center font-medium text-app-good underline underline-offset-4"
             >
               Your site
             </.link>
@@ -229,7 +229,7 @@ defmodule DirmoonWeb.RunLive do
 
   defp step_status(%{status: :done} = assigns) do
     ~H"""
-    <span id={@id} class="flex flex-none items-center gap-1.5 font-mono text-[11px] text-accent">
+    <span id={@id} class="flex flex-none items-center gap-1.5 font-mono text-[11px] text-app-good">
       <.icon name="hero-check-mini" class="size-[13px]" />{RunDisplay.step_status_label(@status)}
     </span>
     """
@@ -248,7 +248,7 @@ defmodule DirmoonWeb.RunLive do
 
   defp step_status(%{status: :failed} = assigns) do
     ~H"""
-    <span id={@id} class="flex flex-none items-center gap-1.5 font-mono text-[11px] text-warn">
+    <span id={@id} class="flex flex-none items-center gap-1.5 font-mono text-[11px] text-app-warn">
       <.icon name="hero-exclamation-triangle" class="size-[13px]" />{RunDisplay.step_status_label(
         @status
       )}
@@ -370,7 +370,9 @@ defmodule DirmoonWeb.RunLive do
       <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
         Step {@step.number} failed.
       </span>
-      <p id="run-failure-reason" class="m-0 text-[15px] leading-normal text-warn">{@step.error}</p>
+      <p id="run-failure-reason" class="m-0 text-[15px] leading-normal text-app-warn">
+        {@step.error}
+      </p>
       <p class="m-0 text-[15px] leading-normal text-on-app-2">
         Resume and I'll start from this step. I won't repeat the steps that are done.
       </p>
