@@ -58,10 +58,6 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
 
     assert document |> LazyHTML.query("title") |> squish() ==
              "Validate your business idea with Google search data · dirmoon"
-
-    for phrase <- ["niche finder", "monthly search volume", "keyword competition"] do
-      assert document |> LazyHTML.query("#journey-lead") |> squish() =~ phrase
-    end
   end
 
   test "the hero lead says what dirmoon does in two short sentences", %{conn: conn} do
@@ -245,19 +241,11 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              "#{offer.monthly_researches} researches a month. Researches you don't use in a month don't carry over."
   end
 
-  test "one line under the two prices says what a research includes, with the configured numbers of briefs and price checks",
-       %{conn: conn} do
-    offer = Dirmoon.Billing.offer()
+  test "the pricing section has no line listing what a research includes", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    assert document |> LazyHTML.query("#pricing-includes") |> squish() =~ ~r/^Each research includes: Up to/
-
-    assert document |> LazyHTML.query("#pricing-includes [data-part=included]") |> Enum.map(&squish/1) == [
-             "Up to #{offer.briefs_per_research} briefs: the plan and the text for one page each",
-             "Up to #{offer.price_checks_per_research} competitor price checks",
-             "For an existing site, a scan of your site"
-           ]
-
+    assert document |> LazyHTML.query("#pricing-includes") |> Enum.count() == 0
+    refute document |> LazyHTML.query("#pricing") |> squish() =~ "Each research includes"
     assert document |> LazyHTML.query("#pricing-options ul, #pricing-options li") |> Enum.count() == 0
   end
 
@@ -309,13 +297,11 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     refute document |> LazyHTML.query("main") |> squish() =~ "DataForSEO"
   end
 
-  test "the lead under the steps' heading explains its search terms in plain words as it goes", %{conn: conn} do
+  test "the journey has no paragraph of search terms under its steps", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-    lead = document |> LazyHTML.query("#journey-lead") |> squish()
 
-    assert lead =~ "the monthly search volume (how often people search)"
-    assert lead =~ "the keyword competition (who holds Google's first page)"
-    assert lead =~ "then tells you which topics are worth going after."
+    assert document |> LazyHTML.query("#journey-lead") |> Enum.count() == 0
+    refute document |> LazyHTML.query("main") |> squish() =~ "niche finder"
   end
 
   test "the journey asks whether to start the business", %{conn: conn} do

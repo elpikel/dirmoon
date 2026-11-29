@@ -9,7 +9,7 @@ defmodule DirmoonWeb.PageHTML do
   global). It names no example business and shows no example figures.
 
   The pricing section shows the two ways to pay, one research and the
-  monthly plan, and what a research includes. Every price and number in it
+  monthly plan. Every price and number in it
   comes from `Dirmoon.Billing.offer/0` (the `Dirmoon.Billing` config) and
   its words from `DirmoonWeb.OfferDisplay`, as on the plan screen; paying
   happens later, on Stripe, once signed in.
@@ -320,29 +320,16 @@ defmodule DirmoonWeb.PageHTML do
     assigns =
       assign(assigns,
         single_research: OfferDisplay.single_research(offer),
-        monthly_plan: OfferDisplay.monthly_plan(offer),
-        research_includes: OfferDisplay.research_includes(offer)
+        monthly_plan: OfferDisplay.monthly_plan(offer)
       )
 
     ~H"""
-    <div class="flex w-full flex-col items-center gap-12">
-      <div
-        id={"#{@id}-options"}
-        class="grid w-full max-w-[760px] gap-12 sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-line"
-      >
-        <.pricing_option id={"#{@id}-single-research"} option={@single_research} />
-        <.pricing_option id={"#{@id}-monthly-plan"} option={@monthly_plan} />
-      </div>
-      <p
-        id={"#{@id}-includes"}
-        class="m-0 max-w-[640px] text-[16px] leading-normal text-pretty text-body sm:text-[17px]"
-      >
-        Each research includes:
-        <span :for={{included, index} <- Enum.with_index(@research_includes)}><span
-          :if={index > 0}
-          aria-hidden="true"
-        > · </span><span data-part="included">{included}</span></span>
-      </p>
+    <div
+      id={"#{@id}-options"}
+      class="grid w-full max-w-[760px] gap-12 sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-line"
+    >
+      <.pricing_option id={"#{@id}-single-research"} option={@single_research} />
+      <.pricing_option id={"#{@id}-monthly-plan"} option={@monthly_plan} />
     </div>
     """
   end

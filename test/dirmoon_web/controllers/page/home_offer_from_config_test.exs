@@ -23,12 +23,6 @@ defmodule DirmoonWeb.Controllers.Page.HomeOfferFromConfigTest do
     assert document |> LazyHTML.query("#pricing-single-research-price") |> squish() == "$12"
     assert document |> LazyHTML.query("#pricing-monthly-plan-price") |> squish() == "$59"
     assert document |> LazyHTML.query("#pricing-monthly-plan [data-part=details]") |> squish() =~ "8 researches a month."
-
-    assert document |> LazyHTML.query("#pricing-includes [data-part=included]") |> Enum.map(&squish/1) == [
-             "Up to 5 briefs: the plan and the text for one page each",
-             "Up to 4 competitor price checks",
-             "For an existing site, a scan of your site"
-           ]
   end
 
   defp squish(node) do
