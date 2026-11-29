@@ -561,4 +561,11 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
   defp squish(node) do
     node |> LazyHTML.text() |> String.split() |> Enum.join(" ")
   end
+
+  test "the landing page carries the Google Search Console verification tag", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    assert document |> LazyHTML.query("meta[name=google-site-verification]") |> LazyHTML.attribute("content") ==
+             ["x6qNOsfExRinEGMRXsyjsJK4PZuDyxY9mKsv-riOA_c"]
+  end
 end

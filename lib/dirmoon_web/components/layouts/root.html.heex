@@ -22,6 +22,11 @@
       <meta property="og:image:height" content="630" />
       <meta property="og:image:alt" content={assigns[:share_image_alt]} />
       <meta name="twitter:card" content="summary_large_image" />
+      <%!-- Proves to Google Search Console that the owner controls this site. --%>
+      <meta
+        name="google-site-verification"
+        content="x6qNOsfExRinEGMRXsyjsJK4PZuDyxY9mKsv-riOA_c"
+      />
       <%!-- Counted by Plausible through our own domain. Only here: other pages carry tokens in their address. --%>
       <script
         :if={DirmoonWeb.AnalyticsController.enabled?()}
