@@ -409,7 +409,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
                "or probably not worth it."
 
     assert arrival |> LazyHTML.query("[data-part=decision]") |> Enum.map(&squish/1) == [
-             "Then pick a topic, and dirmoon writes the text for that page of your website, ready to hand to whoever builds it."
+             "Then dirmoon helps you set your business strategy: it shows which topics to go after and writes content you can use on your website and in your ads."
            ]
 
     assert document |> LazyHTML.query("#journey [data-surface=dark], #journey figure") |> Enum.count() == 0
