@@ -211,34 +211,19 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              ~w(pricing-single-research pricing-monthly-plan)
   end
 
-  test "the one research price shows the configured single price, paid once, and that it never expires",
+  test "each way to pay is its price and one line: one research, or the configured researches a month",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    card = LazyHTML.query(document, "#pricing-single-research")
+    assert document |> LazyHTML.query("#pricing-single-research") |> squish() ==
+             "$#{offer.single_price} One research"
 
-    assert card |> LazyHTML.query("h3") |> squish() == "One research"
-    assert card |> LazyHTML.query("#pricing-single-research-price") |> squish() == "$#{offer.single_price}"
-    assert card |> LazyHTML.query("[data-part=price-note]") |> squish() == "paid once"
+    assert document |> LazyHTML.query("#pricing-monthly-plan") |> squish() ==
+             "$#{offer.monthly_price} #{offer.monthly_researches} researches a month"
 
-    assert card |> LazyHTML.query("[data-part=details]") |> squish() ==
-             "To try dirmoon. It never expires."
-  end
-
-  test "the monthly plan price shows the configured monthly price and number of researches a month, which don't carry over",
-       %{conn: conn} do
-    offer = Dirmoon.Billing.offer()
-    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
-
-    card = LazyHTML.query(document, "#pricing-monthly-plan")
-
-    assert card |> LazyHTML.query("h3") |> squish() == "Monthly plan"
-    assert card |> LazyHTML.query("#pricing-monthly-plan-price") |> squish() == "$#{offer.monthly_price}"
-    assert card |> LazyHTML.query("[data-part=price-note]") |> squish() == "a month"
-
-    assert card |> LazyHTML.query("[data-part=details]") |> squish() ==
-             "#{offer.monthly_researches} researches a month. Researches you don't use in a month don't carry over."
+    assert document |> LazyHTML.query("#pricing [data-part=price-note], #pricing [data-part=details]") |> Enum.count() ==
+             0
   end
 
   test "the pricing section has no line listing what a research includes", %{conn: conn} do

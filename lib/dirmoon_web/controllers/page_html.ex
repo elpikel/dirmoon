@@ -340,24 +340,15 @@ defmodule DirmoonWeb.PageHTML do
   defp pricing_option(assigns) do
     ~H"""
     <article id={@id} class="flex flex-col items-center gap-3 sm:px-8">
-      <p class="m-0 flex items-baseline gap-2.5">
-        <span
-          id={"#{@id}-price"}
-          class="text-[clamp(50px,5.8vw,72px)] leading-none font-extrabold tracking-[-0.045em] text-ink"
-        >
-          {@option.price}
-        </span>
-        <span data-part="price-note" class="text-[17px] text-body-muted">{@option.price_note}</span>
+      <p
+        id={"#{@id}-price"}
+        class="m-0 text-[clamp(50px,5.8vw,72px)] leading-none font-extrabold tracking-[-0.045em] text-ink"
+      >
+        {@option.price}
       </p>
       <h3 class="m-0 text-[clamp(22px,2.4vw,30px)] leading-[1.1] font-extrabold tracking-[-0.03em] text-ink">
-        {@option.name}
+        {@option.summary}
       </h3>
-      <p
-        data-part="details"
-        class="m-0 max-w-[300px] text-[16px] leading-normal text-pretty text-body sm:text-[17px]"
-      >
-        {@option.details}
-      </p>
     </article>
     """
   end

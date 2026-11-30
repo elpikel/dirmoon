@@ -15,26 +15,32 @@ defmodule DirmoonWeb.OfferDisplay do
 
   @doc """
   The one-off Single Research: its name, price, price note and one line.
+  `summary` is the one line the landing page shows under the price.
   """
   def single_research(%{single_price: price}) do
     %{
       name: "One research",
       price: usd(price),
       price_note: "paid once",
+      summary: "One research",
       details: "To try dirmoon. It never expires."
     }
   end
 
   @doc """
   The Subscription: its name, price, price note and its researches a month,
-  which don't carry over.
+  which don't carry over. `summary` is the one line the landing page shows
+  under the price.
   """
   def monthly_plan(%{monthly_price: price, monthly_researches: researches}) do
+    a_month = "#{researches} #{Format.plural(researches, @research_forms)} a month"
+
     %{
       name: "Monthly plan",
       price: usd(price),
       price_note: "a month",
-      details: "#{researches} #{Format.plural(researches, @research_forms)} a month. #{carry_over_sentence(researches)}"
+      summary: a_month,
+      details: "#{a_month}. #{carry_over_sentence(researches)}"
     }
   end
 

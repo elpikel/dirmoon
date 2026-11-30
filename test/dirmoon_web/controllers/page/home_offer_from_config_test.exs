@@ -22,7 +22,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeOfferFromConfigTest do
 
     assert document |> LazyHTML.query("#pricing-single-research-price") |> squish() == "$12"
     assert document |> LazyHTML.query("#pricing-monthly-plan-price") |> squish() == "$59"
-    assert document |> LazyHTML.query("#pricing-monthly-plan [data-part=details]") |> squish() =~ "8 researches a month."
+    assert document |> LazyHTML.query("#pricing-monthly-plan h3") |> squish() == "8 researches a month"
   end
 
   defp squish(node) do
