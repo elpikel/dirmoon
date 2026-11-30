@@ -211,16 +211,16 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              ~w(pricing-single-research pricing-monthly-plan)
   end
 
-  test "each way to pay is its price and one line: one research, or the configured researches a month",
+  test "each way to pay is its price and one line: one validation, or the configured validations a month",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#pricing-single-research") |> squish() ==
-             "$#{offer.single_price} One research"
+             "$#{offer.single_price} One validation"
 
     assert document |> LazyHTML.query("#pricing-monthly-plan") |> squish() ==
-             "$#{offer.monthly_price} #{offer.monthly_researches} researches a month"
+             "$#{offer.monthly_price} #{offer.monthly_researches} validations a month"
 
     assert document |> LazyHTML.query("#pricing [data-part=price-note], #pricing [data-part=details]") |> Enum.count() ==
              0

@@ -10,7 +10,7 @@ defmodule DirmoonWeb.OfferDisplayTest do
              name: "One research",
              price: "$12",
              price_note: "paid once",
-             summary: "One research",
+             summary: "One validation",
              details: "To try dirmoon. It never expires."
            }
   end
@@ -22,7 +22,7 @@ defmodule DirmoonWeb.OfferDisplayTest do
              name: "Monthly plan",
              price: "$59",
              price_note: "a month",
-             summary: "8 researches a month",
+             summary: "8 validations a month",
              details: "8 researches a month. Researches you don't use in a month don't carry over."
            }
   end
@@ -30,7 +30,7 @@ defmodule DirmoonWeb.OfferDisplayTest do
   test "a monthly plan of one research a month says it in the singular" do
     offer = offer(%{monthly_researches: 1})
 
-    assert OfferDisplay.monthly_plan(offer).summary == "1 research a month"
+    assert OfferDisplay.monthly_plan(offer).summary == "1 validation a month"
 
     assert OfferDisplay.monthly_plan(offer).details ==
              "1 research a month. A research you don't use in a month doesn't carry over."

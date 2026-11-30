@@ -9,6 +9,9 @@ defmodule DirmoonWeb.OfferDisplay do
   alias Dirmoon.Format
 
   @research_forms %{one: "research", other: "researches"}
+  # The landing page speaks to someone who hasn't used dirmoon yet: there a
+  # research is a "validation", the word its headline uses.
+  @validation_forms %{one: "validation", other: "validations"}
   @brief_forms %{one: "brief", other: "briefs"}
   @brief_explanation_forms %{one: "the plan and the text for one page", other: "the plan and the text for one page each"}
   @price_check_forms %{one: "competitor price check", other: "competitor price checks"}
@@ -22,7 +25,7 @@ defmodule DirmoonWeb.OfferDisplay do
       name: "One research",
       price: usd(price),
       price_note: "paid once",
-      summary: "One research",
+      summary: "One validation",
       details: "To try dirmoon. It never expires."
     }
   end
@@ -39,7 +42,7 @@ defmodule DirmoonWeb.OfferDisplay do
       name: "Monthly plan",
       price: usd(price),
       price_note: "a month",
-      summary: a_month,
+      summary: "#{researches} #{Format.plural(researches, @validation_forms)} a month",
       details: "#{a_month}. #{carry_over_sentence(researches)}"
     }
   end
