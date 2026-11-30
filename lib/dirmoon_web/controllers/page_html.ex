@@ -247,7 +247,7 @@ defmodule DirmoonWeb.PageHTML do
             dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, or probably not worth it.
           </:lead>
           <p data-part="decision" class="m-0 max-w-[640px] text-[17px] leading-normal text-body">
-            Then dirmoon writes the plan and the text for your page, ready to hand to whoever builds your site.
+            Then pick a topic, and dirmoon writes the text for that page of your website, ready to hand to whoever builds it.
           </p>
         </.journey_stop>
       </ol>
