@@ -7,7 +7,7 @@
 # General application configuration
 import Config
 
-# `new_accounts_unpaid` gives every new Account Unpaid Access (on in dev only).
+# `new_accounts_unpaid` gives every new Account Unpaid Access (on in dev, and in prod while payments are off).
 config :dirmoon, Dirmoon.Accounts, new_accounts_unpaid: false
 
 # What dirmoon offers (prices in USD, as shown; the amounts charged live in Stripe's Prices) and the
@@ -53,7 +53,6 @@ config :dirmoon, Dirmoon.LLM.OpenAI,
 config :dirmoon, Dirmoon.Mailer, adapter: Swoosh.Adapters.Local
 config :dirmoon, Dirmoon.PageSpeed.HTTP, base_url: "https://www.googleapis.com", req_options: []
 config :dirmoon, Dirmoon.Repo, types: Dirmoon.Repo.PostgrexTypes
-config :dirmoon, Dirmoon.SearchConsole.Client.Google, req_options: []
 config :dirmoon, Dirmoon.WebPage.HTTP, req_options: []
 # Plausible Analytics, proxied through dirmoon's own domain. The host is set in prod.exs only.
 config :dirmoon, DirmoonWeb.AnalyticsController, plausible_host: nil, req_options: []
@@ -94,7 +93,6 @@ config :dirmoon,
   ecto_repos: [Dirmoon.Repo],
   llm_adapter: Dirmoon.LLM.NotConfigured,
   data_for_seo_adapter: Dirmoon.DataForSEO.NotConfigured,
-  search_console_adapter: Dirmoon.SearchConsole.Client.NotConfigured,
   page_speed_adapter: Dirmoon.PageSpeed.NotConfigured,
   stripe_adapter: Dirmoon.Billing.Stripe.NotConfigured,
   web_page_adapter: Dirmoon.WebPage.HTTP,

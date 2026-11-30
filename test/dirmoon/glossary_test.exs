@@ -56,12 +56,10 @@ defmodule Dirmoon.GlossaryTest do
     "no_stripe_customer" => "the reason Billing.portal_url/2 gives when an Account has no Stripe Customer yet"
   }
 
-  # Glossary terms and external product names whose words look avoided:
-  # "Filter and Group" is Step 4, "Step Group" is a glossary term and "Search
-  # Console" is Google's product, not a Research Run. Only these exact
-  # phrases are removed from a name before it is checked; the rest of the name
-  # is still checked.
-  @known_phrases ~r/FilterAndGroup|filter[_-]and[_-]group|StepGroups?|step[_-]groups?|SearchConsole|search[_-]console/
+  # Glossary terms whose words look avoided: "Filter and Group" is Step 4 and
+  # "Step Group" is a glossary term. Only these exact phrases are removed from
+  # a name before it is checked; the rest of the name is still checked.
+  @known_phrases ~r/FilterAndGroup|filter[_-]and[_-]group|StepGroups?|step[_-]groups?/
 
   # Avoided words that also occur in an ordinary, unrelated sense, recognised
   # by the exact names they appear in. Every name listed here must still occur
@@ -71,18 +69,18 @@ defmodule Dirmoon.GlossaryTest do
     %{
       word: "query",
       names:
-        ~w(account_connection_query account_niches_query account_pages_query account_runs_query by_token_and_context_query in_progress_steps_query list_query run_phrases_query run_steps_query session_token_query user_tokens_query verify_change_email_token_query verify_magic_link_token_query verify_session_token_query)
+        ~w(account_niches_query account_pages_query account_runs_query by_token_and_context_query in_progress_steps_query list_query run_phrases_query run_steps_query session_token_query user_tokens_query verify_change_email_token_query verify_magic_link_token_query verify_session_token_query)
     },
-    # The Search Console API's `searchAnalytics/query` endpoint and its
-    # `query` dimension (`SearchConsole.Client.query/1` and its helpers).
-    %{word: "query", names: ~w(query query_answer query_request query_row)},
+    # A URL's query string (`URI`'s `query` field) and DNSCluster's `query`
+    # option; the moduledocs' "one query" is a database query.
+    %{word: "query", names: ~w(query)},
     # DataForSEO wraps every request and answer in "tasks".
     %{word: "task", names: ~w(post_task task_answer task_result)},
     # The kinds of structured request the LLM seam accepts (`LLM.tasks/0`,
     # the `task:` key of a request): one per output contract, not a Step.
     %{word: "task", names: ~w(tasks task unknown_llm_task)},
     # The HTTP verb.
-    %{word: "post", names: ~w(post post_task post_token)},
+    %{word: "post", names: ~w(post post_task)},
     # Oban jobs that run the Steps.
     %{word: "job", names: ~w(job step_job insert_step_job stop_and_cancel_jobs cancellable_job_states)},
     # Phoenix's flash group component.

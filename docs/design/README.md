@@ -28,7 +28,7 @@ The owner tests a new business idea roughly every week and keeps building before
 | | New idea | Existing site |
 | --- | --- | --- |
 | Input | Description, country, optional city | Same, plus the site's domain |
-| Step 6 (current positions) | Skipped | Runs against Search Console |
+| Step 6 (current positions) | Skipped | Runs against the keyword API's ranked phrases and the run's own Google top 10s |
 | End product | Landing page deployed to Pagedock, with Plausible | Content file for a subpage, to be added to the site's own repo |
 | Primary button on the last screen | "Opublikuj na Pagedock" | "Pobierz plik treści" |
 
@@ -54,7 +54,7 @@ Nine steps, each its own background job, with one human decision after step 7. P
 3. **Volumes.** Per phrase: monthly searches in the country and in the city, CPC, 12-month trend.
 4. **Filter and group.** LLM drops phrases outside the business and groups the rest into niches by intent.
 5. **Competition.** For the best ~30 phrases, fetch Google's top 10 and label each result: direct competitor, directory, forum, portal, blog. A niche is attractive when weak page types hold the first page.
-6. **Current positions.** Existing site only: phrases where the site already ranks 8–20 in Search Console. These are the cheapest to push up.
+6. **Current positions.** Existing site only: phrases where the site already ranks 8–20 on Google (the keyword API's ranked phrases for the domain, plus the run's own top 10s). These are the cheapest to push up.
 7. **Scoring.** Each niche gets a 0–10 score from volume, CPC and weakness of competition. The user picks a niche here.
 8. **Brief and content.** LLM writes a brief (title, H1, URL slug, sections as questions, phrases to cover) and fills a **fixed** page template. The LLM writes content only, never layout.
 9. **Publish.** New idea: deploy static HTML to Pagedock with Plausible. Existing site: produce a content file.
@@ -68,7 +68,6 @@ Why CPC matters: volume only says people search; a high CPC says someone already
 | LLM API | Seeds, filter, grouping, brief, content | 1, 4, 8 | Provider not chosen |
 | DataForSEO Keywords Data API | Phrase expansion, volumes, CPC, trend by location | 2, 3 | Google Ads data without a developer token. Up to 1000 keywords per request. Pay per request |
 | DataForSEO SERP API | Top 10 Google results for a phrase | 5 | Price per query not checked |
-| Google Search Console API | The site's own queries and positions | 6 | Free; needs OAuth from the domain owner |
 | Pagedock | Hosting the landing page | 9 | The owner's own static hosting platform. Deploy interface: ask the owner |
 | Plausible | Traffic and conversions after publishing | 9 | Already used by the owner |
 
@@ -202,7 +201,7 @@ Build the part with the unknown first.
 1. Steps 1–3 and a plain phrase table. Run it on kkadwokat.pl and look at whether Polish and Gdańsk-level data is usable. Stop and report if it is not.
 2. Steps 5 and 7: competition and scoring.
 3. Step 4: filter and grouping into niches.
-4. Step 6: Search Console.
+4. Step 6: current positions.
 5. Steps 8–9: brief, template, publish.
 6. Apply the designs. Screens 2 and 3 are the ones the owner will live in; screen 1's hero is the least settled.
 

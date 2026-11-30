@@ -12,13 +12,13 @@ The sign-up forms no longer show the checkbox that offered two emails about usin
 
 Not exercised yet:
 
-- Run live so far, and only these: Run 10 (25 Nov 2026, in the dev database) recorded DataForSEO `phrase_ideas` and `serp_top10` requests and OpenAI `seeds`, `filter_and_group` and `label_serp` calls, with their costs. Not known to have run live, built from their documentation: the other OpenAI calls (Briefs, competitor prices, "Read my site" drafts, the matching of a site's pages), the other DataForSEO requests (search volumes as a separate request, ranked phrases, the `site:` page count, Business Profile, linking sites), Google Search Console and Google PageSpeed.
+- Run live so far, and only these: Run 10 (25 Nov 2026, in the dev database) recorded DataForSEO `phrase_ideas` and `serp_top10` requests and OpenAI `seeds`, `filter_and_group` and `label_serp` calls, with their costs. Not known to have run live, built from their documentation: the other OpenAI calls (Briefs, competitor prices, "Read my site" drafts, the matching of a site's pages), the other DataForSEO requests (search volumes as a separate request, ranked phrases, the `site:` page count, Business Profile, linking sites) and Google PageSpeed.
 - Stripe has never been run, live or in a sandbox. The client was built from Stripe's documentation (API version `2026-11-18.endive`) and tested against stand-ins only.
 - The competitor price check and the site scan read real web pages in dev and prod (they need no credentials); they have only been tested against stubs.
 
 ## Stack
 
-Elixir ~> 1.17, Phoenix 1.8 with LiveView 1.2, Ecto and PostgreSQL, Tailwind v4, Req for HTTP. Oban runs the eight pipeline steps on the `pipeline` queue, the site scan on the `site_scan` queue and the two welcome emails on the `mail` queue; LazyHTML parses the web pages dirmoon reads. External services: OpenAI (the LLM), DataForSEO, Google PageSpeed Insights, Stripe (payments) and, optionally, Google Search Console. The interface is in English; Seeds, Phrases and Briefs are in the run's market language. A run can target any country DataForSEO's keyword data covers, in any language it accepts: both lists are fetched from DataForSEO (free requests) and cached in the database. Tests use Mox and ExMachina; checks use Styler, Credo and ex_slop.
+Elixir ~> 1.17, Phoenix 1.8 with LiveView 1.2, Ecto and PostgreSQL, Tailwind v4, Req for HTTP. Oban runs the eight pipeline steps on the `pipeline` queue, the site scan on the `site_scan` queue and the two welcome emails on the `mail` queue; LazyHTML parses the web pages dirmoon reads. External services: OpenAI (the LLM), DataForSEO, Google PageSpeed Insights and Stripe (payments). The interface is in English; Seeds, Phrases and Briefs are in the run's market language. A run can target any country DataForSEO's keyword data covers, in any language it accepts: both lists are fetched from DataForSEO (free requests) and cached in the database. Tests use Mox and ExMachina; checks use Styler, Credo and ex_slop.
 
 ## Setup and run
 
@@ -50,14 +50,13 @@ Use `kind: :guide` for the second email. It sends only to a User who ticked the 
 
 ## Configuration
 
-Dev runs with no environment variables: demo adapters stand in for OpenAI and DataForSEO (Search Console and PageSpeed have none and are simply not configured; and demo data never describes your real site, so the site scan's outside checks, the page matching and "Read my site" say they were not done), and the app shows a "TEST DATA" banner naming the services still on demo data. Setting a service's variables switches that service to its real client, in dev too. The app does not read a `.env` file: export the variables in the shell that starts the server (a variable that is set but not exported never reaches it). Tests ignore these variables.
+Dev runs with no environment variables: demo adapters stand in for OpenAI and DataForSEO (PageSpeed has none and is simply not configured; and demo data never describes your real site, so the site scan's outside checks, the page matching and "Read my site" say they were not done), and the app shows a "TEST DATA" banner naming the services still on demo data. Setting a service's variables switches that service to its real client, in dev too. The app does not read a `.env` file: export the variables in the shell that starts the server (a variable that is set but not exported never reaches it). Tests ignore these variables.
 
 | Variable | Turns on | Without it |
 |---|---|---|
 | `OPENAI_API_KEY` | Real Seeds, filtering and grouping, SERP labels, Briefs, competitor prices, "Read my site" drafts and the matching of a site's pages to its niches from OpenAI | Dev: demo answers; no draft and no page matching. Prod: the step fails with "No OpenAI API key"; the site scan notes the matching as not done |
 | `OPENAI_MODEL` | Another OpenAI model than `gpt-6.2-sol`; it must have prices in `config/config.exs` | `gpt-6.2-sol` |
 | `DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD` (both) | Real phrase ideas, volumes and SERP top 10 from DataForSEO, the full lists of countries and languages a run can target, where an existing site ranks (Step 6), and the site scan's indexed page count, Business Profile and linking sites | Dev: demo data, and only the United States, the United Kingdom and Poland with English and Polish; no demo data about your site (Step 6 uses only the run's own first pages, the scan notes those checks as not done). Prod: the step fails with "No DataForSEO credentials", and with no lists stored the new research screen says DataForSEO isn't configured and can't start a run |
-| `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (both) | Connecting Google Search Console (optional, Existing Site runs): Step 6 then uses Google's own 90-day positions when the connection can read the site | Dev and prod: the "Connect Search Console" link still shows and connecting reports "Search Console is not configured"; Step 6 (where your site shows up) uses DataForSEO instead |
 | `PAGESPEED_API_KEY` | The site scan's phone speed and phone-usability check of the home page, with Google PageSpeed Insights (dirmoon's own Google Cloud API key; `.env.example` says how to create one) | The scan notes that phone speed wasn't checked |
 | `STRIPE_SECRET_KEY` + `STRIPE_PRICE_SINGLE` + `STRIPE_PRICE_MONTHLY` (all three) | Paying through Stripe: Stripe's secret key and the ids of the one-off Price and the monthly Price | Dev and prod: "Buy one research", "Start the monthly plan" and "Manage plan" come back with "Payments aren't set up yet." |
 | `STRIPE_WEBHOOK_SECRET` | Checking that a webhook request comes from Stripe (the endpoint's signing secret, `whsec_…`) | `POST /webhooks/stripe` answers 503, so no payment is counted |
@@ -67,15 +66,13 @@ Dev runs with no environment variables: demo adapters stand in for OpenAI and Da
 | `PHX_SERVER` | Starts the web server in a release | A release starts without serving HTTP |
 | `ECTO_IPV6`, `DNS_CLUSTER_QUERY` | IPv6 database socket, DNS clustering | IPv4, no clustering |
 
-Step by step for the Google variables (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PAGESPEED_API_KEY`): [`docs/google-setup.md`](docs/google-setup.md).
-
-Google redirect URI to add to the Google Cloud OAuth client: `https://<PHX_HOST>/app/search-console/callback` (dev with real credentials: `http://localhost:4000/app/search-console/callback`).
+Step by step for the Google variable (`PAGESPEED_API_KEY`): [`docs/google-setup.md`](docs/google-setup.md).
 
 **LLM:** `Dirmoon.LLM.OpenAI` calls the Responses API with strict Structured Outputs. A call's cost is its token usage times the per-model prices in `config :dirmoon, Dirmoon.LLM.OpenAI` (`prices`, USD per million tokens); a model with no prices there is refused, so add its prices before setting `OPENAI_MODEL` to it.
 
 **Paying:** step by step for the Stripe Dashboard (the two Prices, the webhook endpoint and its events, the customer portal, tax, trying it locally): [`docs/stripe-setup.md`](docs/stripe-setup.md). The offer itself is in `config :dirmoon, Dirmoon.Billing` in `config/config.exs`: `single_price` and `monthly_price` (USD, as shown on the landing page and the plan screen; the amounts charged are in Stripe's Prices, so a price change means changing both), `monthly_researches` (researches a paid month gives), `briefs_per_research` and `price_checks_per_research` (the caps of one research). `config :dirmoon, Dirmoon.Billing.Stripe.HTTP` holds the pinned `api_version` and `automatic_tax` (Stripe Tax, off).
 
-**Unpaid Access:** `new_accounts_unpaid` in `config :dirmoon, Dirmoon.Accounts` gives every Account signed up from then on Unpaid Access. It is `true` in dev and `false` everywhere else. It does nothing for Accounts that already exist: the migration that adds the column gives every existing Account no Unpaid Access, so they have no research left (see Deploy). The owner marks (or unmarks, with `false`) an Account by the email of its User from the server console. In the production container:
+**Unpaid Access:** `new_accounts_unpaid` in `config :dirmoon, Dirmoon.Accounts` gives every Account signed up from then on Unpaid Access. It is `true` in dev and, while payments are off, in production (`config/prod.exs`); remove that line to charge again. It does nothing for Accounts that already exist: the migration that adds the column gives every existing Account no Unpaid Access, so they have no research left (see Deploy). The owner marks (or unmarks, with `false`) an Account by the email of its User from the server console. In the production container:
 
 ```sh
 bin/dirmoon rpc 'IO.inspect(Dirmoon.Billing.set_unpaid_access("owner@example.com", true))'
@@ -118,11 +115,11 @@ After the first deploy: add the site `dirmoon.com` in the Plausible dashboard, o
 
 ## Running a real run
 
-1. Set `OPENAI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`; for an existing site also `PAGESPEED_API_KEY` (and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` if you want Search Console's figures).
+1. Set `OPENAI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`; for an existing site also `PAGESPEED_API_KEY`.
 2. Restart the server.
 3. Start a research from the new research screen. For an existing site, type its address and press "Read my site" to draft the description, or write it yourself.
 
-Each run shows its API cost so far, including the "Read my site" draft that started it. Volumes and SERP snapshots fetched in the last 30 days, by any run, are reused instead of bought again. OpenAI or DataForSEO with missing variables keeps answering with demo data in dev, so a run with only one of them set mixes real and demo output. Search Console and PageSpeed have no demo data: without their variables they are simply not configured.
+Each run shows its API cost so far, including the "Read my site" draft that started it. Volumes and SERP snapshots fetched in the last 30 days, by any run, are reused instead of bought again. OpenAI or DataForSEO with missing variables keeps answering with demo data in dev, so a run with only one of them set mixes real and demo output. PageSpeed has no demo data: without its key it is simply not configured.
 
 The cost estimate on the new research screen adds, for an existing site, Step 6's ranked phrases (at the full `ranked_phrases_limit`) and the scan's indexed page count, Business Profile and linking sites requests. It leaves out the "Read my site" draft and the page matching (the LLM allowance is 0 until a real run shows the LLM share) and price checks, which you start yourself.
 

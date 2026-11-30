@@ -23,7 +23,6 @@ defmodule Dirmoon.Factory do
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
   alias Dirmoon.Research.Steps
-  alias Dirmoon.SearchConsole.Connection
   alias Dirmoon.SiteScans.ScannedPage
   alias Dirmoon.SiteScans.SiteScan
   alias Dirmoon.WelcomeEmails.Delivery
@@ -260,14 +259,6 @@ defmodule Dirmoon.Factory do
       http_status: 200,
       facts: %{},
       position: sequence(:scanned_page_position, & &1)
-    }
-  end
-
-  def search_console_connection_factory do
-    %Connection{
-      account: build(:account),
-      google_email: unique_user_email(),
-      encrypted_refresh_token: sequence(:encrypted_refresh_token, &"szyfrogram-testowy-#{&1}")
     }
   end
 

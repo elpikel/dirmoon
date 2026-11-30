@@ -3,7 +3,7 @@ defmodule DirmoonTest do
 
   alias Dirmoon.DataForSEO.Demo
 
-  @adapter_keys ~w(llm_adapter data_for_seo_adapter search_console_adapter)a
+  @adapter_keys ~w(llm_adapter data_for_seo_adapter)a
 
   setup do
     original = Map.new(@adapter_keys, &{&1, Application.fetch_env!(:dirmoon, &1)})
@@ -22,10 +22,9 @@ defmodule DirmoonTest do
     assert Dirmoon.demo_data?()
   end
 
-  test "with every demo adapter on and Search Console not configured only the language model and DataForSEO are named" do
+  test "with every demo adapter on the language model and DataForSEO are named in pipeline order" do
     Application.put_env(:dirmoon, :llm_adapter, Dirmoon.LLM.Demo)
     Application.put_env(:dirmoon, :data_for_seo_adapter, Demo)
-    Application.put_env(:dirmoon, :search_console_adapter, Dirmoon.SearchConsole.Client.NotConfigured)
 
     assert Dirmoon.demo_services() == [
              "language model (OpenAI)",

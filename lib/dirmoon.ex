@@ -20,8 +20,7 @@ defmodule Dirmoon do
 
   @doc """
   The names of the external services answered by a demo adapter right
-  now, in pipeline order; the "TEST DATA" banner lists them. Search Console
-  has no demo adapter, so it is never named.
+  now, in pipeline order; the "TEST DATA" banner lists them.
   """
   def demo_services do
     for {config_key, {demo_adapter, name}} <- @demo_services,

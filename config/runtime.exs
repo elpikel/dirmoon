@@ -2,7 +2,6 @@ import Config
 
 alias Dirmoon.DataForSEO.HTTP
 alias Dirmoon.LLM.OpenAI
-alias Dirmoon.SearchConsole.Client.Google
 
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
@@ -26,8 +25,6 @@ end
 
 data_for_seo_login = System.get_env("DATAFORSEO_LOGIN")
 data_for_seo_password = System.get_env("DATAFORSEO_PASSWORD")
-google_client_id = System.get_env("GOOGLE_CLIENT_ID")
-google_client_secret = System.get_env("GOOGLE_CLIENT_SECRET")
 openai_api_key = System.get_env("OPENAI_API_KEY")
 openai_model = System.get_env("OPENAI_MODEL")
 page_speed_api_key = System.get_env("PAGESPEED_API_KEY")
@@ -41,11 +38,6 @@ config :dirmoon, DirmoonWeb.Endpoint, http: [port: String.to_integer(System.get_
 if config_env() != :test and is_binary(data_for_seo_login) and is_binary(data_for_seo_password) do
   config :dirmoon, HTTP, login: data_for_seo_login, password: data_for_seo_password
   config :dirmoon, data_for_seo_adapter: HTTP
-end
-
-if config_env() != :test and is_binary(google_client_id) and is_binary(google_client_secret) do
-  config :dirmoon, Google, client_id: google_client_id, client_secret: google_client_secret
-  config :dirmoon, search_console_adapter: Google
 end
 
 if config_env() != :test and is_binary(openai_api_key) and openai_api_key != "" do

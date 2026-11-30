@@ -3,63 +3,14 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
 
   import Mox
 
-  alias Dirmoon.Accounts
   alias Dirmoon.Phrases.CurrentPositions
   alias Dirmoon.Phrases.Phrase
   alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Research.ApiRequest
-  alias Dirmoon.SearchConsole
 
   @domain "kancelaria-testowa.pl"
-  @refresh_token "1//refresh-token-plaintext"
-  @access_token "ya29.access-token-plaintext"
 
-  test "a connection that can read the domain gives the positions alone and nothing is bought" do
-    run = existing_site_run()
-    connect(run)
-    quick_win = run_phrase(run, "adwokat rozwód")
-    top = run_phrase(run, "adwokat gdańsk")
-    expect(Dirmoon.DataForSEOMock, :ranked_phrases, 0, fn _request -> flunk("nothing is bought") end)
-    stub_query(fn _request -> sc_rows([sc_row(text(quick_win), 12.345), sc_row(text(top), 3.2)]) end)
-
-    assert {:ok, %{result: result, output: output}} = CurrentPositions.fetch(run)
-
-    assert result == "2 searches where your site shows up on Google, 1 at positions 8–20 (from Search Console)"
-    assert %{"sources" => ["search_console"], "matched" => 2, "quick_wins" => 1, "rows" => [_, _]} = output
-    assert %{"start_date" => start_date, "end_date" => end_date} = output
-    assert start_date == Date.utc_today() |> Date.add(-90) |> Date.to_iso8601()
-    assert end_date == Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()
-    assert %RunPhrase{current_position_url: nil} = stored(quick_win)
-    assert Decimal.equal?(stored(quick_win).current_position, Decimal.new("12.3"))
-    refute Repo.exists?(api_requests(run))
-    verify!()
-  end
-
-  test "Search Console's positions win over a first page where the site shows up" do
-    run = existing_site_run()
-    connect(run)
-    phrase = run_phrase(run, "adwokat spadki")
-    first_page(run, phrase, [result(2, "www." <> @domain)])
-    stub_query(fn _request -> sc_rows([sc_row(text(phrase), 14.0)]) end)
-
-    assert {:ok, %{output: %{"sources" => ["search_console"]}}} = CurrentPositions.fetch(run)
-
-    assert Decimal.equal?(stored(phrase).current_position, Decimal.new("14.0"))
-  end
-
-  test "Search Console rows that match none of the run's searches still finish without buying anything" do
-    run = existing_site_run()
-    connect(run)
-    run_phrase(run, "adwokat alimenty")
-    stub_query(fn _request -> sc_rows([sc_row(unique_phrase_text("kancelaria nieznana"), 9.0)]) end)
-
-    assert {:ok, %{result: "Your site doesn't show up yet for these searches", output: output}} =
-             CurrentPositions.fetch(run)
-
-    assert %{"sources" => ["search_console"], "matched" => 0, "quick_wins" => 0} = output
-  end
-
-  test "without a connection the positions come from the ranked phrases, through the ledger, with the address that ranks" do
+  test "the positions come from the ranked phrases, through the ledger, with the address that ranks" do
     run = existing_site_run()
     phrase = run_phrase(run, "adwokat rozwód")
     url = "https://www.#{@domain}/rozwody"
@@ -75,7 +26,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
 
     assert output == %{
              "sources" => ["ranked_phrases", "first_pages"],
-             "search_console" => "Search Console is not connected",
              "matched" => 1,
              "quick_wins" => 1
            }
@@ -112,47 +62,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
     verify!()
   end
 
-  test "Search Console without access to the domain falls back to the ranked phrases" do
-    run = existing_site_run()
-    connect(run)
-    phrase = run_phrase(run, "adwokat alimenty")
-    stub_query(fn _request -> {:error, :forbidden} end)
-    stub_ranked(fn _request -> ranked([ranked_row(text(phrase), 15, url())]) end)
-
-    assert {:ok, %{output: %{"search_console" => "No access to kancelaria-testowa.pl in Search Console"}}} =
-             CurrentPositions.fetch(run)
-
-    assert Decimal.equal?(stored(phrase).current_position, Decimal.new("15.0"))
-  end
-
-  test "a connection needing a reconnect falls back to the ranked phrases" do
-    run = existing_site_run()
-    connect(run)
-    stub(Dirmoon.SearchConsoleMock, :refresh_access_token, fn _request -> {:error, :invalid_grant} end)
-    stub_ranked(fn _request -> ranked([]) end)
-
-    assert {:ok, %{output: %{"search_console" => "The Search Console connection expired, connect again"}}} =
-             CurrentPositions.fetch(run)
-  end
-
-  test "Search Console answering no rows falls back to the ranked phrases" do
-    run = existing_site_run()
-    connect(run)
-    phrase = run_phrase(run, "adwokat spadki")
-    stub_query(fn _request -> sc_rows([]) end)
-    stub_ranked(fn _request -> ranked([ranked_row(text(phrase), 9, url())]) end)
-
-    assert {:ok, %{output: output}} = CurrentPositions.fetch(run)
-
-    assert %{
-             "sources" => ["ranked_phrases", "first_pages"],
-             "search_console" => "Search Console has no data for this domain"
-           } =
-             output
-
-    assert Decimal.equal?(stored(phrase).current_position, Decimal.new("9.0"))
-  end
-
   test "a first page where the site shows up gives its position and address to a search the ranked phrases miss" do
     run = existing_site_run()
     phrase = run_phrase(run, "adwokat rozwód")
@@ -175,16 +84,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
 
     assert {:ok, %{output: %{"matched" => 1}}} = CurrentPositions.fetch(run)
     assert Decimal.equal?(stored(phrase).current_position, Decimal.new("4.0"))
-  end
-
-  test "Search Console without access to an international domain names it in its Unicode form" do
-    run = existing_site_run(%{domain: "xn--w-uga1v8h.pl"})
-    connect(run)
-    stub_query(fn _request -> {:error, :forbidden} end)
-    stub_ranked(fn _request -> ranked([]) end)
-
-    assert {:ok, %{output: %{"search_console" => "No access to żółw.pl in Search Console"}}} =
-             CurrentPositions.fetch(run)
   end
 
   test "the site's best result on a first page counts" do
@@ -226,7 +125,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
     assert output == %{
              "sources" => ["first_pages"],
              "ranked_phrases_unavailable" => "DataForSEO: Invalid Field: 'location_code'.",
-             "search_console" => "Search Console is not connected",
              "matched" => 1,
              "quick_wins" => 1
            }
@@ -344,15 +242,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
     refute Repo.get_by(ApiRequest, run_id: run.id, operation: "ranked_phrases")
   end
 
-  test "a Search Console error to retry buys nothing" do
-    run = existing_site_run()
-    connect(run)
-    stub_query(fn _request -> {:error, "Google Search Console: HTTP 500"} end)
-    expect(Dirmoon.DataForSEOMock, :ranked_phrases, 0, fn _request -> flunk("nothing is bought") end)
-
-    assert CurrentPositions.fetch(run) == {:error, "Google Search Console: HTTP 500"}
-  end
-
   test "a New Idea run is skipped" do
     run = insert(:run, mode: :new_idea)
 
@@ -361,24 +250,6 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
 
   defp existing_site_run(attrs \\ %{}) do
     insert(:run, Map.merge(%{mode: :existing_site, domain: @domain}, attrs))
-  end
-
-  defp connect(run) do
-    scope =
-      :membership
-      |> insert(account: run.account)
-      |> Map.fetch!(:user)
-      |> Accounts.scope_for_user()
-
-    stub(Dirmoon.SearchConsoleMock, :exchange_code, fn _request ->
-      {:ok, %{refresh_token: @refresh_token, access_token: @access_token, email: unique_user_email()}}
-    end)
-
-    stub(Dirmoon.SearchConsoleMock, :refresh_access_token, fn %{refresh_token: @refresh_token} ->
-      {:ok, %{access_token: @access_token, expires_in: 3599}}
-    end)
-
-    {:ok, _connection} = SearchConsole.connect(scope, %{code: "kod", redirect_uri: "http://localhost/callback"})
   end
 
   defp run_phrase(run, text, attrs \\ %{}) do
@@ -399,13 +270,7 @@ defmodule Dirmoon.Phrases.CurrentPositionsTest do
 
   defp url, do: "https://#{@domain}/kontakt"
 
-  defp stub_query(fun), do: stub(Dirmoon.SearchConsoleMock, :query, fun)
-
   defp stub_ranked(fun), do: stub(Dirmoon.DataForSEOMock, :ranked_phrases, fun)
-
-  defp sc_row(query, position), do: %{query: query, clicks: 3, impressions: 120, ctr: 0.025, position: position}
-
-  defp sc_rows(rows), do: {:ok, %{rows: rows, raw: %{"rows" => []}}}
 
   defp ranked_row(phrase, position, url), do: %{phrase: phrase, position: position, url: url, search_volume: 40}
 

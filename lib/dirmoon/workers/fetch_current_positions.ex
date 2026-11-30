@@ -1,7 +1,7 @@
 defmodule Dirmoon.Workers.FetchCurrentPositions do
   @moduledoc """
   Step 6 of a Research Run: the Existing Site's Current Positions, from
-  Search Console or Google's results (`Dirmoon.Phrases.CurrentPositions`).
+  Google's results (`Dirmoon.Phrases.CurrentPositions`).
   When the Step finishes, the Niches exist, so it enqueues the matching of
   the Site Scan's pages to them (`Dirmoon.SiteScans.enqueue_matching/1`,
   which never raises); the Step's outcome is the same either way.

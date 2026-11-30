@@ -20,7 +20,6 @@ What a person can do with it:
 - **Check what competitors charge.** For a Niche, dirmoon opens competitors' pages and lists the prices they publish.
 - **Get a Brief.** For the chosen Niche, dirmoon writes the plan and the text of one page, to hand to whoever builds the site.
 - **Check an existing site.** Paste the address and dirmoon reads up to 50 pages and says in plain English what to fix: whether Google can find and read the site, whether each page says what it offers, whether it works on a phone, whether it looks like a real business, and which searched topics have no page.
-- **Connect Search Console** (optional), so the site's positions are Google's own figures.
 - **Pay for it.** Buy one research for $10, or start the monthly plan, $49 for 10 researches a month, on Stripe's own pages. The "Plan" screen shows the researches left and the plan's state, and opens Stripe's page to change the card or cancel. Each research includes up to 3 briefs and up to 3 competitor price checks. Paying has never been run against Stripe.
 - **Get two emails about using dirmoon.** A user who ticks the box when signing up gets a welcome one day later and four checks before building a business seven days later, once they have signed in. A link in each email stops them for good.
 
@@ -30,9 +29,9 @@ How it works today, and what that limits:
 |---|---|
 | Every research is started by hand and happens once | Nothing is checked again later; nobody is told when something changes |
 | Anyone can sign up, with an emailed link; every research is paid for, except in an Account the owner marks Unpaid Access, and each has a cap on briefs and price checks | Paying has never run against Stripe; one plan only; a refund in Stripe doesn't take a research back; no VAT is charged |
-| An Account can connect one Search Console account; nothing groups work by site | Awkward for someone looking after several clients' sites |
+| Nothing groups work by site | Awkward for someone looking after several clients' sites |
 | The only emails are sign-in and email-change links and, for a user who ticks the box when signing up, two fixed emails about using dirmoon | No results or reminders reach the owner outside the app |
-| Only part of OpenAI (starting ideas, grouping, labelling Google's first pages) and part of DataForSEO (phrase ideas, Google's first pages) have run on real data; the rest of OpenAI (Briefs, competitor prices, "Read my site", page matching), the rest of DataForSEO, Search Console, the speed check and Stripe were built from their documentation | Those have never been run against the live services |
+| Only part of OpenAI (starting ideas, grouping, labelling Google's first pages) and part of DataForSEO (phrase ideas, Google's first pages) have run on real data; the rest of OpenAI (Briefs, competitor prices, "Read my site", page matching), the rest of DataForSEO, the speed check and Stripe were built from their documentation | Those have never been run against the live services |
 
 ## The stages
 
@@ -44,8 +43,6 @@ The aim: dirmoon runs on dirmoon.com and its results are checked against reality
 - Run the first real researches: one new idea, one existing site. Compare the cost each Run shows with what the services actually charged.
 - Run dirmoon on dirmoon.com and fix what its own Site Scan reports.
 - Fix what the live services expose. Their clients have only ever met test stand-ins, so expect surprises.
-- Publish the Google sign-in app, so Search Console connections stop expiring after 7 days and anyone can connect.
-- Say on screen when a Search Console connection has stopped working. Today the screen keeps saying "connected".
 
 Done when: a stranger can sign up, run a research and get a result that holds up, and the owner knows what one research costs.
 
@@ -89,19 +86,18 @@ The aim: someone who built their site keeps getting told what to improve, withou
 - The owner of a site switches the watch on for it.
 - dirmoon scans the site again on a schedule and compares the result with last time.
 - An email lists what to fix first, what got better and what got worse, in the same plain English as the "Your site" screen.
-- With Search Console connected, the email also says which topics moved up or down in Google.
 
 Done when: a site owner gets a useful email every period and can act on it without logging in.
 
 Already built to start from: sending scheduled emails from a job, at most once each, a user's agreement to them, and a signed link that stops them (the welcome emails).
 
-To decide first: how often it runs, whether each check buys the paid keyword data again or only refreshes what is free (Search Console, the page reads, the speed test), and which plan includes it.
+To decide first: how often it runs, whether each check buys the paid keyword data again or only refreshes what is free (the page reads, the speed test), and which plan includes it.
 
 ### Stage 5. Several sites, several people
 
 The aim: a freelancer or an agency can run dirmoon for all their clients. Everything in this stage is a proposal.
 
-- Several sites under one Account, each with its own researches, scans, watch and Search Console connection.
+- Several sites under one Account, each with its own researches, scans and watch.
 - Several people in one Account.
 - A report per client that can be sent on as it is.
 - Plans priced by the number of watched sites.

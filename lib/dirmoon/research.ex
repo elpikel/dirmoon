@@ -190,7 +190,7 @@ defmodule Dirmoon.Research do
   city, one SERP request per checked Phrase (`serp_phrase_limit`) and the LLM
   allowance. An Existing Site run adds Step 6's ranked phrases request, at
   its price per request plus its price per phrase for `ranked_phrases_limit`
-  phrases (Search Console is free), and its Site Scan's indexed page count
+  phrases, and its Site Scan's indexed page count
   and Business Profile lookup, one request each (PageSpeed is free), and
   its linking sites request for the one domain, at its price per request
   plus its price per domain. A Price Check is started on demand, so none of

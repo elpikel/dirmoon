@@ -1,7 +1,7 @@
 defmodule Dirmoon.Accounts.Account do
   @moduledoc """
   The business that uses dirmoon and owns its data: every Research Run,
-  Niche, Page and Search Console Connection belongs to one Account (ADR-0001).
+  Niche and Page belongs to one Account (ADR-0001).
   It pays through its Allowances, unless it has Unpaid Access (ADR-0004);
   `stripe_customer_id` is its Stripe Customer, once one is created.
   """

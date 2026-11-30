@@ -36,7 +36,6 @@ defmodule DirmoonWeb.NewResearchLive do
   alias Dirmoon.Research
   alias Dirmoon.Research.NewRunStatusLine
   alias Dirmoon.Research.Run
-  alias Dirmoon.SearchConsole
   alias Dirmoon.SiteScans.Description
   alias DirmoonWeb.RunDisplay
 
@@ -104,7 +103,6 @@ defmodule DirmoonWeb.NewResearchLive do
                 existing_site?={true}
                 reading_site?={@reading_site != nil}
                 read_site_error={@read_site_error}
-                connection={@search_console_connection}
                 class="border-b border-app-line px-[26px] pt-6 pb-[18px] max-sm:px-5"
               />
 
@@ -414,7 +412,6 @@ defmodule DirmoonWeb.NewResearchLive do
      |> assign(
        page_title: "New research",
        example_prompts: @example_prompts,
-       search_console_connection: SearchConsole.get_connection(scope),
        domain_open?: false,
        services_open?: false,
        params: initial_params,
@@ -514,7 +511,6 @@ defmodule DirmoonWeb.NewResearchLive do
   attr :existing_site?, :boolean, required: true
   attr :reading_site?, :boolean, default: false
   attr :read_site_error, :string, default: nil
-  attr :connection, :any, default: nil
   attr :class, :string, default: nil
 
   defp domain_field(assigns) do
@@ -560,36 +556,7 @@ defmodule DirmoonWeb.NewResearchLive do
       >
         <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-app-warn" />{@read_site_error}
       </p>
-      <.search_console_note :if={@existing_site?} connection={@connection} />
     </div>
-    """
-  end
-
-  attr :connection, :any, required: true
-
-  defp search_console_note(%{connection: nil} = assigns) do
-    ~H"""
-    <p id="search-console-note" class="m-0 text-[13px] leading-normal text-on-app-2">
-      Optional: with Search Console I use Google's own figures for where your site shows up.
-      <.link
-        id="connect-search-console"
-        href={
-          ~p"/app/search-console/connect?#{[return_to: ~p"/app/research/new?#{[mode: :existing_site]}"]}"
-        }
-        class="inline-flex min-h-target-min items-center font-semibold text-on-app underline underline-offset-4"
-      >
-        Connect Search Console
-      </.link>
-    </p>
-    """
-  end
-
-  defp search_console_note(assigns) do
-    ~H"""
-    <p id="search-console-connected" class="m-0 flex items-center gap-2 text-[13px] text-on-app-2">
-      <.icon name="hero-check-circle" class="size-4 shrink-0 text-on-app" />
-      Search Console connected ({@connection.google_email})
-    </p>
     """
   end
 

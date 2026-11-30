@@ -3,7 +3,6 @@ import Config
 alias Dirmoon.DataForSEO.HTTP
 alias Dirmoon.LLM.OpenAI
 alias Dirmoon.PageSpeed
-alias Dirmoon.SearchConsole.Client.Google
 alias Dirmoon.WebPage
 
 config :dirmoon, Dirmoon.Billing, webhook_secret: "whsec_test_dirmoon"
@@ -41,11 +40,6 @@ config :dirmoon, DirmoonWeb.Endpoint,
   secret_key_base: "Q4g8AbduLqSSlbzbFV0/whHt+kA3lyPWxFBTXXEDex3APJ4Ts3PxsW7wBb9Kx479",
   server: false
 
-config :dirmoon, Google,
-  client_id: "test-google-client-id",
-  client_secret: "test-google-client-secret",
-  req_options: [plug: {Req.Test, Google}]
-
 config :dirmoon, HTTP,
   login: "test-dataforseo-login",
   password: "test-dataforseo-password",
@@ -66,7 +60,6 @@ config :dirmoon, WebPage.HTTP, req_options: [plug: {Req.Test, WebPage.HTTP}]
 config :dirmoon,
   llm_adapter: Dirmoon.LLMMock,
   data_for_seo_adapter: Dirmoon.DataForSEOMock,
-  search_console_adapter: Dirmoon.SearchConsoleMock,
   page_speed_adapter: Dirmoon.PageSpeedMock,
   stripe_adapter: Dirmoon.StripeMock,
   web_page_adapter: Dirmoon.WebPageMock

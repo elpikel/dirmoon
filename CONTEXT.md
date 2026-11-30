@@ -9,7 +9,7 @@ The terms below are internal (code, schemas, docs); readers never see them. Scre
 ### Tenancy
 
 **Account**:
-The business that uses dirmoon and owns its data: every Research Run, Niche, Page and Search Console Connection belongs to one Account, and a Site Scan belongs to it through its run.
+The business that uses dirmoon and owns its data: every Research Run, Niche and Page belongs to one Account, and a Site Scan belongs to it through its run.
 _Avoid_: Customer (as a model name), tenant, organization, workspace
 
 **User**:
@@ -21,9 +21,6 @@ The link between a User and an Account; a User acts in the Account of their firs
 **Sign-up**:
 Creating an account from the landing page: an email creates a User, their Account and the Membership, and sends a sign-in link.
 _Avoid_: Registration, waitlist
-
-**Search Console Connection**:
-An Account's authorised access to Google Search Console, one per Account. Optional: Step 6 uses it for an Existing Site run when it can read the run's domain and has queries for it, because Google's own figures are exact; otherwise Step 6 uses the keyword API. It answers only for a site the connected Google account has access to.
 
 ### Research
 
@@ -94,7 +91,7 @@ One Research Run's judgement of a SERP Snapshot: the Page Type of each result an
 How hard a top 10 is to break into: **weak** (weak Page Types hold more than half), **strong** (direct competitors hold more than half, or five or more places) or **medium**.
 
 **Current Position**:
-Where an Existing Site already ranks for a Phrase, with the address that ranks when the source gives one. From Search Console when the Account's Connection can read the domain and has queries for it (the average position over the last 90 days, no address); otherwise from the keyword API's ranked phrases for the domain in the run's country, and, for the Phrases those don't place, the run's own SERP Snapshots. When the keyword API can't give ranked phrases, only the SERP Snapshots are used and Step 6 says so. A result counts as the site when its host is the run's domain or `www.` and the domain. Kept per run, for kept and rejected Phrases.
+Where an Existing Site already ranks for a Phrase, with the address that ranks. From the keyword API's ranked phrases for the domain in the run's country, and, for the Phrases those don't place, the run's own SERP Snapshots. When the keyword API can't give ranked phrases, only the SERP Snapshots are used and Step 6 says so. A result counts as the site when its host is the run's domain or `www.` and the domain. Kept per run, for kept and rejected Phrases.
 
 **Quick Win**:
 A Phrase whose Current Position is between 8 and 20: the cheapest to push up.

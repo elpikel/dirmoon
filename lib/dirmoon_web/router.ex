@@ -40,9 +40,6 @@ defmodule DirmoonWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     get "/", AppController, :index
-    get "/search-console/connect", SearchConsoleController, :connect
-    get "/search-console/callback", SearchConsoleController, :callback
-    delete "/search-console", SearchConsoleController, :delete
     post "/billing/checkout", BillingController, :checkout
     post "/billing/portal", BillingController, :portal
 

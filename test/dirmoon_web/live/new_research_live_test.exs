@@ -10,7 +10,6 @@ defmodule DirmoonWeb.NewResearchLiveTest do
   alias Dirmoon.Research
   alias Dirmoon.Research.ApiRequest
   alias Dirmoon.Research.Run
-  alias Dirmoon.SearchConsole
   alias Dirmoon.Workers.GenerateSeeds
 
   test "a signed-in user sees the form with its chips, examples and estimated cost, and the Account's recent runs",
@@ -279,27 +278,12 @@ defmodule DirmoonWeb.NewResearchLiveTest do
            )
   end
 
-  test "the status row for an existing site without Search Console still promises current positions",
-       %{conn: conn} do
+  test "the status row for an existing site promises current positions", %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(
-             view,
-             "#new-research-status-line",
-             "Describe the business and give its domain. I'll also check which searches the site already shows up for."
-           )
-  end
-
-  test "the status row for an existing site with Search Console promises current positions", %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    insert(:search_console_connection, account: scope.account)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
 
     assert has_element?(
              view,
@@ -440,31 +424,26 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     refute has_element?(view, "#research-service-#{Run.max_priority_services() + 1}")
   end
 
-  test "an existing site without Search Console offers to connect it and come back in the same mode", %{conn: conn} do
+  test "the existing site form asks for no Google account connection", %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
 
-    assert has_element?(
-             view,
-             "#search-console-note a#connect-search-console[href='/app/search-console/connect?return_to=%2Fapp%2Fresearch%2Fnew%3Fmode%3Dexisting_site']",
-             "Connect Search Console"
-           )
+    assert has_element?(view, "#research-domain")
+    refute has_element?(view, "#search-console-note")
+    refute has_element?(view, "#connect-search-console")
   end
 
-  test "coming back from connecting Search Console shows the existing site mode with the domain and the connection",
-       %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+  test "the existing site mode in the address opens that mode with the domain field", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
-    connection = insert(:search_console_connection, account: scope.account)
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
 
     assert has_element?(view, "#research-mode option[value=existing_site][selected]")
     assert has_element?(view, "#research-domain")
-    assert has_element?(view, "#search-console-connected", "Search Console connected (#{connection.google_email})")
   end
 
   test "an unknown mode in the address falls back to a new idea", %{conn: conn} do
@@ -474,19 +453,6 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=agency")
 
     assert has_element?(view, "#research-mode option[value=new_idea][selected]")
-    refute has_element?(view, "#search-console-note")
-  end
-
-  test "an existing site with Search Console connected says so with the Google email", %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    connection = insert(:search_console_connection, account: scope.account)
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(view, "#search-console-connected", "Search Console connected (#{connection.google_email})")
-    refute has_element?(view, "#connect-search-console")
   end
 
   test "a valid submit starts a run in the user's Account and goes to its run screen", %{conn: conn} do
@@ -984,18 +950,10 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert Decimal.equal?(Research.run_cost(run), Decimal.new(0))
   end
 
-  test "without a Search Console Connection an Existing Site research starts, and the note calls the connection optional",
-       %{conn: conn} do
+  test "an Existing Site research starts from the existing site mode in the address", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-
-    assert has_element?(view, "#search-console-note", "Optional: with Search Console")
-
-    assert has_element?(
-             view,
-             "#search-console-note a#connect-search-console[href^='/app/search-console/connect?']"
-           )
 
     {:error, {:live_redirect, _redirect}} =
       view
@@ -1003,28 +961,6 @@ defmodule DirmoonWeb.NewResearchLiveTest do
       |> render_submit(%{"run" => existing_site_params(market, %{"description" => "Hotel dla psów w Gdańsku."})})
 
     assert [%Run{mode: :existing_site, domain: "hotel-testowy.example", status: :running}] = Research.list_runs(scope)
-    assert SearchConsole.get_connection(scope) == nil
-  end
-
-  test "the Connect Search Console link leads to Google's consent screen", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-
-    expect(Dirmoon.SearchConsoleMock, :authorize_url, 1, fn %{state: state} ->
-      {:ok, "https://accounts.google.com/o/oauth2/v2/auth?" <> URI.encode_query(state: state)}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-
-    href =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#connect-search-console")
-      |> LazyHTML.attribute("href")
-      |> hd()
-
-    assert conn |> get(href) |> redirected_to() =~ "accounts.google.com"
   end
 
   test "a signed-out visitor is sent to sign in", %{conn: conn} do
