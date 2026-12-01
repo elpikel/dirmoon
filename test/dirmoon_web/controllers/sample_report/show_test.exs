@@ -20,6 +20,13 @@ defmodule DirmoonWeb.Controllers.SampleReport.ShowTest do
     assert document |> LazyHTML.query("#landing-header > #landing-header-cover.bg-page") |> Enum.count() == 1
   end
 
+  test "the landing page's Pricing link is marked for highlighting while its section is on screen", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    assert document |> LazyHTML.query("#pricing-link[data-nav-section=pricing][href='#pricing']") |> Enum.count() == 1
+    assert document |> LazyHTML.query("section#pricing") |> Enum.count() == 1
+  end
+
   test "the plain report address, and the older one, lead to the sample shown first", %{conn: conn} do
     for address <- ["/business-validation-report", "/sample-report"] do
       assert conn |> get(address) |> redirected_to(301) == SampleReportController.first_sample_path()

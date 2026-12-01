@@ -13,8 +13,10 @@
     <.link
       id="pricing-link"
       href="#pricing"
+      data-nav-section="pricing"
       class={[
         "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
+        "aria-[current=true]:font-semibold aria-[current=true]:text-ink aria-[current=true]:shadow-[inset_0_-3px_0_var(--accent)]",
         analytics_event(:pricing, place: "nav")
       ]}
     >
