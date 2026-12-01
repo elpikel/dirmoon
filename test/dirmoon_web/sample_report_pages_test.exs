@@ -6,7 +6,7 @@ defmodule DirmoonWeb.SampleReportPagesTest do
   @forbidden [~r/csrf/, ~r/phx-click/, ~r/phx-hook/, ~r/data-phx-/, ~r/<form/, ~r{href="/app[/"]}]
 
   test "each stored sample page has one h1, a title and its canonical address, and nothing that needs the app" do
-    for file <- File.ls!(@pages_dir) do
+    for file <- pages() do
       html = File.read!(Path.join(@pages_dir, file))
       document = LazyHTML.from_document(html)
 
@@ -24,11 +24,19 @@ defmodule DirmoonWeb.SampleReportPagesTest do
     locations = sitemap |> LazyHTML.query("url loc") |> Enum.map(&LazyHTML.text/1)
 
     assert Enum.sort(locations) ==
-             Enum.sort([@site <> "/" | Enum.map(File.ls!(@pages_dir), &(@site <> address(&1)))])
+             Enum.sort([@site <> "/" | Enum.map(pages(), &(@site <> address(&1)))])
   end
 
-  defp address("index.html"), do: "/sample-report"
-  defp address(file), do: "/sample-report/" <> Path.rootname(file)
+  defp pages do
+    for sample <- File.ls!(@pages_dir), file <- File.ls!(Path.join(@pages_dir, sample)), do: Path.join(sample, file)
+  end
+
+  defp address(file) do
+    case Path.split(Path.rootname(file)) do
+      [sample, "index"] -> "/business-validation-report/" <> sample
+      [sample, page] -> "/business-validation-report/#{sample}/#{page}"
+    end
+  end
 
   defp count(document, selector), do: document |> LazyHTML.query(selector) |> Enum.count()
 end

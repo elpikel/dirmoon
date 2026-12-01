@@ -1,19 +1,28 @@
 defmodule DirmoonWeb.SampleReportController do
   @moduledoc """
-  Serves the sample report: finished HTML files in `priv/sample_report_pages`,
-  made once from a real research and sharing no code with the app.
-  `/sample-report` is `index.html`; `/sample-report/<page>` is `<page>.html`.
-  Anything else is not found.
+  Serves the sample reports: finished HTML files in
+  `priv/sample_report_pages/<sample>/`, each made once from a real research
+  and sharing no code with the app. `/business-validation-report/<sample>` is
+  that sample's `index.html` and `/business-validation-report/<sample>/<page>`
+  its `<page>.html`; `/business-validation-report` and the older
+  `/sample-report` lead to the sample shown first. Anything
+  else is not found.
   """
   use DirmoonWeb, :controller
 
-  @page_name ~r/\A[a-z0-9-]+\z/
+  @first_sample "coffee-roastery-london"
+  @name ~r/\A[a-z0-9-]+\z/
 
-  def show(conn, params) do
+  @doc "The address of the sample shown first, for the links that lead to the sample report."
+  def first_sample_path, do: "/business-validation-report/#{@first_sample}"
+
+  def index(conn, _params), do: conn |> put_status(:moved_permanently) |> redirect(to: first_sample_path())
+
+  def show(conn, %{"sample" => sample} = params) do
     page = Map.get(params, "page", "index")
-    path = Path.join(pages_dir(), page <> ".html")
+    path = Path.join([pages_dir(), sample, page <> ".html"])
 
-    if Regex.match?(@page_name, page) and File.regular?(path) do
+    if Regex.match?(@name, sample) and Regex.match?(@name, page) and File.regular?(path) do
       conn
       |> put_resp_content_type("text/html")
       |> put_resp_header("cache-control", "public, max-age=3600")

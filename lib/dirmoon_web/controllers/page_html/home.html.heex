@@ -2,13 +2,13 @@
   <:nav>
     <.link
       id="sample-report-link"
-      href={~p"/sample-report"}
+      href={DirmoonWeb.SampleReportController.first_sample_path()}
       class={[
         "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
         analytics_event(:sample_report, place: "nav")
       ]}
     >
-      Sample report
+      Sample validation report
     </.link>
     <.link
       id="pricing-link"
@@ -61,7 +61,7 @@
       Want to see what you get?
       <.link
         id="journey-sample-report-link"
-        href={~p"/sample-report"}
+        href={DirmoonWeb.SampleReportController.first_sample_path()}
         class={[
           "font-semibold text-ink underline decoration-accent decoration-2 underline-offset-4",
           analytics_event(:sample_report, place: "journey")

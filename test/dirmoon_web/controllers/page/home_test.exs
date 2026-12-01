@@ -320,8 +320,10 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
       end
 
     assert links == [
-             {["/sample-report"], ["plausible-event-name=Sample+Report", "plausible-event-place=nav"]},
-             {["/sample-report"], ["plausible-event-name=Sample+Report", "plausible-event-place=journey"]}
+             {["/business-validation-report/coffee-roastery-london"],
+              ["plausible-event-name=Sample+Report", "plausible-event-place=nav"]},
+             {["/business-validation-report/coffee-roastery-london"],
+              ["plausible-event-name=Sample+Report", "plausible-event-place=journey"]}
            ]
   end
 
