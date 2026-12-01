@@ -178,3 +178,26 @@
 :root:has([data-layout="landing"]) {
   scroll-padding-top: 6rem;
 }
+
+/* Menu links in the landing nav card: shaped like the Sign in button, with a
+   grey fill on hover; the current page's link has the fill and a lime underline,
+   like the report's own tabs. The Sign in button keeps its
+   own dark fill. */
+#landing-nav nav a:not([data-variant]) {
+  padding-inline: 14px;
+  border-radius: var(--radius-control);
+  transition: background-color 150ms, color 150ms;
+}
+#landing-nav nav a:not([data-variant]):hover,
+#landing-nav nav a:not([data-variant])[aria-current] {
+  color: var(--ink);
+  background-color: var(--chip);
+}
+#landing-nav nav a:not([data-variant])[aria-current] {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+@media (min-width: 640px) {
+  #landing-nav nav {
+    column-gap: 6px;
+  }
+}

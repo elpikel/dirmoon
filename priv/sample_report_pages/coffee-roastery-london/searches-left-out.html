@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon-192.png" type="image/png" sizes="192x192">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="stylesheet" href="/sample-report/sample.css">
+    <link rel="stylesheet" href="/sample-report/sample.css?v=3">
   </head>
   <body class="bg-page font-sans text-ink antialiased">
     <div data-layout="landing" class="page-dots flex min-h-screen flex-col font-sans text-ink">
@@ -46,8 +46,10 @@
 </svg>
   <span>dirmoon</span>
 </a>
-  <nav aria-label="Main" class="flex flex-wrap items-center gap-x-7 gap-y-2 text-sm font-medium max-sm:gap-x-5">
-    <a href="/business-validation-report/coffee-roastery-london" id="sample-report-link" aria-current="page" class="inline-flex min-h-target-min items-center font-semibold text-ink no-underline" style="box-shadow: inset 0 -3px 0 var(--accent)">
+  <input type="checkbox" id="landing-nav-toggle" class="report-menu-toggle" aria-label="Menu">
+      <label for="landing-nav-toggle" class="report-menu-button"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></label>
+      <nav aria-label="Main" class="flex flex-wrap items-center gap-x-7 gap-y-2 text-sm font-medium max-sm:gap-x-5">
+    <a href="/business-validation-report/coffee-roastery-london" id="sample-report-link" aria-current="page" class="inline-flex min-h-target-min items-center font-semibold text-ink no-underline">
       Sample validation report
     </a>
     <a href="/#pricing" id="pricing-link" class="inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink plausible-event-name=Pricing plausible-event-place=sample-report">

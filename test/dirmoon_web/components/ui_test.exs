@@ -69,6 +69,24 @@ defmodule DirmoonWeb.UITest do
     assert document |> LazyHTML.query("#nav nav a[href='/somewhere']") |> Enum.count() == 1
   end
 
+  test "on a narrow screen the nav card's links open from a menu button, with no script" do
+    assigns = %{}
+
+    document =
+      parse(~H"""
+      <UI.nav_card id="nav">
+        <UI.button variant="dark" href="/somewhere">Sign in</UI.button>
+      </UI.nav_card>
+      """)
+
+    assert document |> LazyHTML.query("#nav input#nav-toggle[type=checkbox][aria-label=Menu]") |> Enum.count() == 1
+    assert document |> LazyHTML.query("#nav label[for=nav-toggle][data-part=menu-button]") |> Enum.count() == 1
+    assert has_class?(document, "#nav label[data-part=menu-button]", "sm:hidden")
+    assert has_class?(document, "#nav nav", "max-sm:hidden")
+    assert has_class?(document, "#nav nav", "max-sm:peer-checked:flex")
+    assert has_class?(document, "#nav nav", "sm:flex")
+  end
+
   test "the eyebrow tag is a small mono uppercase label on the chip fill" do
     assigns = %{}
 

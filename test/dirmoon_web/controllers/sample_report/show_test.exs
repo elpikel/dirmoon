@@ -37,7 +37,7 @@ defmodule DirmoonWeb.Controllers.SampleReport.ShowTest do
     conn = get(conn, "/business-validation-report/#{@sample}")
 
     assert html_response(conn, 200) == File.read!(Path.join(@pages_dir, "index.html"))
-    assert get_resp_header(conn, "cache-control") == ["public, max-age=3600"]
+    assert get_resp_header(conn, "cache-control") == ["public, max-age=0, must-revalidate"]
     assert get_resp_header(conn, "set-cookie") == []
   end
 

@@ -92,7 +92,9 @@ defmodule DirmoonWeb.UI do
   @doc """
   Renders the landing page's floating nav card: the moon mark and "dirmoon"
   linking to the landing page on the left, the inner block (nav links) on the
-  right. It wraps onto two rows on narrow screens.
+  right. On a narrow screen the links are behind a menu button and open
+  under the wordmark, with no script: the button is the label of a hidden
+  checkbox.
 
       <.nav_card id="landing-nav">
         <.button variant="dark" href={~p"/users/log-in"}>Sign in</.button>
@@ -107,13 +109,32 @@ defmodule DirmoonWeb.UI do
       id={@id}
       class={[
         "mx-auto flex w-full max-w-content flex-wrap items-center justify-between gap-x-6 gap-y-2",
-        "rounded-nav border border-line bg-page/80 py-2.5 pr-3 pl-[22px] shadow-nav backdrop-blur-md max-sm:pl-4"
+        "rounded-nav border border-line bg-page/80 py-2.5 pr-3 pl-[22px] shadow-nav backdrop-blur-md max-sm:pl-4",
+        "has-[[data-part=menu-toggle]:checked]:bg-page"
       ]}
     >
       <.wordmark href={~p"/"} />
+      <input
+        type="checkbox"
+        id={"#{@id}-toggle"}
+        data-part="menu-toggle"
+        aria-label="Menu"
+        class="peer sr-only sm:hidden"
+      />
+      <label
+        for={"#{@id}-toggle"}
+        data-part="menu-button"
+        class="flex size-11 cursor-pointer items-center justify-center rounded-control text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink sm:hidden"
+      >
+        <DirmoonWeb.CoreComponents.icon name="hero-bars-3" class="size-6" />
+      </label>
       <nav
         aria-label="Main"
-        class="flex flex-wrap items-center gap-x-7 gap-y-2 text-sm font-medium max-sm:gap-x-5"
+        class={[
+          "text-sm font-medium",
+          "max-sm:hidden max-sm:w-full max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5 max-sm:pt-3.5 max-sm:pb-2.5 max-sm:peer-checked:flex",
+          "sm:flex sm:flex-wrap sm:items-center sm:gap-x-7 sm:gap-y-2"
+        ]}
       >
         {render_slot(@inner_block)}
       </nav>

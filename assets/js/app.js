@@ -25,7 +25,7 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/dirmoon"
 import topbar from "../vendor/topbar"
 import {trackSections} from "./track_sections"
-import {markNavSections} from "./nav_sections"
+import {markNavSections, closeMenuOnChoice} from "./nav_sections"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
@@ -50,6 +50,7 @@ window.liveSocket = liveSocket
 
 trackSections()
 markNavSections()
+closeMenuOnChoice()
 
 // The lines below enable quality of life phoenix_live_reload
 // development features:
