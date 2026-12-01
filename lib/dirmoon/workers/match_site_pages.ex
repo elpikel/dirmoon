@@ -27,7 +27,8 @@ defmodule Dirmoon.Workers.MatchSitePages do
   replays the answer instead of paying again.
 
   An LLM error, or an exception, exit or throw, is retried by Oban; on the
-  last attempt the matching is stored as failed and the job is cancelled.
+  last attempt, or at once when retrying can't help
+  (`Dirmoon.Research.StepRunner.retry_cannot_help?/1`), the matching is stored as failed and the job is cancelled.
   It never changes the run's or the scan's status.
   """
   use Oban.Worker,
@@ -35,6 +36,7 @@ defmodule Dirmoon.Workers.MatchSitePages do
     max_attempts: 3,
     unique: [period: :infinity, fields: [:worker, :args], states: :incomplete]
 
+  alias Dirmoon.Research.StepRunner
   alias Dirmoon.SiteScans
   alias Dirmoon.SiteScans.Matching
   alias Dirmoon.SiteScans.SiteScan
@@ -79,7 +81,7 @@ defmodule Dirmoon.Workers.MatchSitePages do
   defp settle({:ok, _site_scan}, _context), do: :ok
 
   defp settle({:error, reason}, %{site_scan: site_scan, job: job}) do
-    if job.attempt >= job.max_attempts do
+    if job.attempt >= job.max_attempts or StepRunner.retry_cannot_help?(reason) do
       Matching.record_failure(site_scan)
       {:cancel, reason}
     else

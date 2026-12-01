@@ -10,9 +10,17 @@ defmodule Dirmoon.LLM.OpenAI do
   of a request is counted from the token usage OpenAI reports and the
   configured prices, so a model without prices is refused before any request
   is sent. Requests are not stored at OpenAI (`store: false`).
+
+  A refusal of dirmoon's own account is `Dirmoon.AccountRefusal.refused/2`
+  (logged for the owner, never retried): HTTP 401 (the key; OpenAI's own
+  message, which quotes part of the key, is replaced by "API key refused")
+  and an error whose code is #{Enum.join(~w(insufficient_quota billing_not_active account_deactivated), ", ")}.
+  A rate limit and every other error stay plain errors to retry.
   """
 
   @behaviour Dirmoon.LLM
+
+  alias Dirmoon.AccountRefusal
 
   @default_base_url "https://api.openai.com"
   @receive_timeout 300_000
@@ -23,6 +31,9 @@ defmodule Dirmoon.LLM.OpenAI do
   @output_text_type "output_text"
   @refusal_type "refusal"
   @object_type "object"
+  @key_refused_status 401
+  @key_refused_message "API key refused"
+  @account_refusal_codes ~w(insufficient_quota billing_not_active account_deactivated)
 
   @impl Dirmoon.LLM
   def structured(%{task: task, system: system, prompt: prompt, schema: schema}) do
@@ -64,19 +75,27 @@ defmodule Dirmoon.LLM.OpenAI do
 
   defp response_body({:ok, %Req.Response{status: 200, body: body}}) when is_map(body), do: {:ok, body}
 
-  defp response_body({:ok, %Req.Response{body: %{"error" => %{"message" => message}}}}) when is_binary(message),
-    do: failure(message)
+  defp response_body({:ok, %Req.Response{status: status, body: %{"error" => %{"message" => message} = error}}})
+       when is_binary(message), do: http_failure(status, error)
 
   # OpenAI sends some error bodies (a rejected key) as JSON under a text/plain content type.
   defp response_body({:ok, %Req.Response{status: status, body: body}}) when is_binary(body) do
     case Jason.decode(body) do
-      {:ok, %{"error" => %{"message" => message}}} when is_binary(message) -> failure(message)
+      {:ok, %{"error" => %{"message" => message} = error}} when is_binary(message) -> http_failure(status, error)
       _other -> failure("HTTP #{status}")
     end
   end
 
   defp response_body({:ok, %Req.Response{status: status}}), do: failure("HTTP #{status}")
   defp response_body({:error, exception}), do: exception |> Exception.message() |> failure()
+
+  defp http_failure(@key_refused_status, _error),
+    do: AccountRefusal.refused("OpenAI", %{status_code: @key_refused_status, message: @key_refused_message})
+
+  defp http_failure(status, %{"code" => code, "message" => message}) when code in @account_refusal_codes,
+    do: AccountRefusal.refused("OpenAI", %{status_code: status, message: "#{message} [#{code}]"})
+
+  defp http_failure(_status, %{"message" => message}), do: failure(message)
 
   defp answer(%{"status" => @completed_status, "output" => output}) when is_list(output) do
     output

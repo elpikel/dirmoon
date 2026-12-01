@@ -21,25 +21,30 @@ defmodule Dirmoon.Workers.FailOrphanedWork do
     unique: [period: :infinity, states: :incomplete]
 
   alias Dirmoon.Pages
+  alias Dirmoon.PlainFailure
   alias Dirmoon.PriceChecks
   alias Dirmoon.Research
   alias Dirmoon.Research.Steps
   alias Dirmoon.SiteScans
 
-  @step_reason "The research was interrupted and couldn't finish this step. Try again."
+  require Logger
+
   @brief_reason "The research was interrupted while writing this page plan. Try again."
-  @site_scan_reason "My reading of the site was interrupted on my side before it finished."
-  @price_check_reason "The check was interrupted before it finished. Try again."
 
   @impl Oban.Worker
   def perform(_job) do
-    @step_reason
-    |> Research.fail_orphaned_runs()
+    failed_steps = :step |> PlainFailure.interrupted() |> Research.fail_orphaned_runs()
+
+    Enum.each(failed_steps, fn %{run_id: run_id, step_number: step_number} ->
+      Logger.warning("Step #{step_number} of run #{run_id} failed: its job is gone (a restart, a timeout or a kill)")
+    end)
+
+    failed_steps
     |> Enum.reject(&Steps.auto_chained?(&1.step_number))
     |> Enum.each(&Pages.fail_writing_pages(&1.run_id, @brief_reason))
 
-    SiteScans.fail_orphaned(@site_scan_reason)
-    PriceChecks.fail_orphaned(@price_check_reason)
+    SiteScans.fail_orphaned(PlainFailure.interrupted(:site_scan))
+    PriceChecks.fail_orphaned(PlainFailure.interrupted(:price_check))
   end
 
   @impl Oban.Worker

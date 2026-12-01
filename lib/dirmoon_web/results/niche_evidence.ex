@@ -25,6 +25,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
 
   alias Dirmoon.Competition.SerpAssessment
   alias Dirmoon.Format
+  alias Dirmoon.PlainFailure
   alias Dirmoon.PriceChecks
   alias Dirmoon.PriceChecks.PriceCheck
   alias Dirmoon.Research.Run
@@ -38,6 +39,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   alias DirmoonWeb.RunDisplay
 
   @phrases_preview 10
+  @price_check_failed "I couldn't check the prices."
   @sites_in_row 3
   @competitors_named 3
   @direct_competitor SerpAssessment.direct_competitor()
@@ -484,7 +486,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
         id="competitor-prices-error"
         class="m-0 text-sm leading-normal text-app-warn"
       >
-        I couldn't check the prices: {@price_check.error}
+        {price_check_failure_line(@price_check)}
       </p>
       <div
         :if={startable?(@price_check, @competitor_page_count)}
@@ -631,6 +633,13 @@ defmodule DirmoonWeb.Results.NicheEvidence do
 
   defp check_prices_work(false), do: " and copy the prices they state"
   defp check_prices_work(true), do: ", copy the prices they state and compare their pages with yours"
+
+  defp price_check_failure_line(%PriceCheck{error: error}) do
+    case PlainFailure.cause(error) do
+      nil -> @price_check_failed
+      cause -> "#{@price_check_failed} #{cause}"
+    end
+  end
 
   defp startable?(nil, competitor_page_count), do: competitor_page_count > 0
   defp startable?(%PriceCheck{status: status}, _competitor_page_count), do: status == :failed

@@ -193,6 +193,7 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert Repo.aggregate(ApiRequest, :count) == 1
   end
 
+  @tag :capture_log
   test "without an LLM provider the step and the run fail with a readable reason and nothing is enqueued" do
     run = insert(:run, steps: build_run_steps())
     expect(Dirmoon.LLMMock, :structured, 1, fn _request -> {:error, :llm_not_configured} end)
@@ -205,6 +206,7 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert all_enqueued() == []
   end
 
+  @tag :capture_log
   test "too few seeds before the last attempt return an error and record no LLM request" do
     run = insert(:run, steps: build_run_steps())
     expect(Dirmoon.LLMMock, :structured, 1, fn _request -> too_few_seeds_answer() end)
@@ -216,6 +218,7 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert Repo.all(ApiRequest) == []
   end
 
+  @tag :capture_log
   test "a retry after too few seeds asks the LLM again and records only the valid answer" do
     run = insert(:run, steps: build_run_steps())
 
@@ -232,6 +235,7 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert [%ApiRequest{operation: "seeds"}] = Repo.all(ApiRequest)
   end
 
+  @tag :capture_log
   test "resuming a run whose seeds failed on the last attempt asks the LLM again" do
     run = insert(:run, steps: build_run_steps())
 
@@ -249,6 +253,7 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert seeds == seed_list(10)
   end
 
+  @tag :capture_log
   test "too few seeds on the last attempt fail the step and the run" do
     run = insert(:run, steps: build_run_steps())
     expect(Dirmoon.LLMMock, :structured, 1, fn _request -> too_few_seeds_answer() end)

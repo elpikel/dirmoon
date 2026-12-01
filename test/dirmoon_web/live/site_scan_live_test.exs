@@ -328,6 +328,20 @@ defmodule DirmoonWeb.SiteScanLiveTest do
     refute has_element?(view, "#site-scan-failed")
   end
 
+  test "a scan that failed on a service's error says it couldn't read the site, without the service's message",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    site_scan = scan(scope, %{status: :failed, error: "Unexpected error: %Req.TransportError{reason: :timeout}"})
+
+    {:ok, view, html} = live(conn, ~p"/app/runs/#{site_scan.run}/site")
+
+    assert has_element?(view, "#site-scan-failed", "I couldn't read #{site_scan.run.domain}.")
+    assert has_element?(view, "#retry-site-scan")
+    refute has_element?(view, "#site-scan-error")
+    refute html =~ "Unexpected error"
+    refute html =~ "TransportError"
+  end
+
   test "a scan whose job a restart lost shows as failed with a plain reason, and the button runs it again", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     site_scan = scan(scope, %{status: :scanning, pages_read: 4})

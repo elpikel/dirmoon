@@ -265,6 +265,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert labels == [%{"position" => 1, "page_type" => "blog"}, %{"position" => 2, "page_type" => "forum"}]
   end
 
+  @tag :capture_log
   test "an answer that doesn't label every result is not stored and the step is retried" do
     run = insert(:run, steps: build_run_steps())
     run_phrase = phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)
@@ -413,6 +414,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
            }
   end
 
+  @tag :capture_log
   test "a retry after an error on the third phrase doesn't check the first two again" do
     run = insert(:run, steps: build_run_steps())
     niche = insert(:niche, run: run)
@@ -443,6 +445,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert %RunStep{status: :done, result: "3 of 3 searches checked"} = step(run, 5)
   end
 
+  @tag :capture_log
   test "a retry after the model failed labels the top 10 the run bought, not counting it as reused" do
     run = insert(:run, steps: build_run_steps())
     run_phrase = phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)
@@ -468,6 +471,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert %RunStep{output: %{"reused_snapshots" => 0}} = step(run, 5)
   end
 
+  @tag :capture_log
   test "a job a restart left executing that Lifeline put back runs the Step again without buying what the run stored" do
     run = insert(:run, steps: build_run_steps())
     niche = insert(:niche, run: run)
@@ -506,6 +510,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert CheckCompetition.timeout(%Oban.Job{}) == to_timeout(minute: 30)
   end
 
+  @tag :capture_log
   test "a top 10 the run bought is replayed from its ledger after it expired without storing a second snapshot" do
     run = insert(:run, steps: build_run_steps())
     run_phrase = phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)
@@ -766,6 +771,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert Repo.reload!(left_out).status == :rejected
   end
 
+  @tag :capture_log
   test "a refusal of the account fails the step at once, without asking for any other search" do
     run = insert(:run, city: "Gdańsk", city_location_code: 9_990_604, steps: build_run_steps())
     niche = insert(:niche, run: run)
@@ -835,6 +841,68 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert top_phrase == checked.phrase.phrase
 
     assert %RunStep{status: :done, output: %{"niches" => 1, "go" => 1, "harder" => 0, "skip" => 0}} = step(run, 7)
+  end
+
+  test "while it checks, the step stores how many of the picked searches it has been through, those assessed before counting at once" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    assessed_before = phrase_in_niche(run, niche, "fraza sprawdzona", 900)
+    to_check = phrase_in_niche(run, niche, "fraza do sprawdzenia", 800)
+    snapshot = insert(:serp_snapshot, phrase: assessed_before.phrase, location_code: run.location_code)
+    insert(:serp_assessment, run: run, phrase: assessed_before.phrase, serp_snapshot: snapshot)
+    test_process = self()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn %{phrase: phrase} ->
+      assert phrase == to_check.phrase.phrase
+      send(test_process, {:progress, step(run, 5).progress})
+      serp_answer([])
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert_received {:progress, %{"done" => 1, "total" => 2}}
+  end
+
+  @tag :capture_log
+  test "a search whose first page couldn't be read counts as gone through" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    phrase_in_niche(run, niche, "fraza nieczytelna", 900)
+    phrase_in_niche(run, niche, "fraza czytelna", 800)
+    test_process = self()
+
+    Dirmoon.DataForSEOMock
+    |> expect(:serp_top10, 1, fn _request ->
+      running_step = step(run, 5)
+
+      running_step
+      |> Ecto.Changeset.change(updated_at: DateTime.shift(running_step.updated_at, second: -5))
+      |> Repo.update!()
+
+      service_error()
+    end)
+    |> expect(:serp_top10, 1, fn _request ->
+      send(test_process, {:progress, step(run, 5).progress})
+      serp_answer([])
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert_received {:progress, %{"done" => 1, "total" => 2}}
+  end
+
+  @tag :capture_log
+  test "the keyword service refusing dirmoon's account fails the step and the run at the first attempt" do
+    run = insert(:run, steps: build_run_steps())
+    phrase_in_niche(run, insert(:niche, run: run), "fraza bez kredytu", 500)
+    refusal = %{service: "DataForSEO", status_code: 40_200, message: "Payment Required."}
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn _request -> {:error, {:account_refused, refusal}} end)
+
+    assert {:cancel, {:account_refused, ^refusal}} = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert %RunStep{status: :failed, error: "Account refused by DataForSEO: Payment Required. (40200)"} = step(run, 5)
+    assert %Run{status: :failed} = Repo.reload!(run)
   end
 
   defp phrase_in_niche(run, niche, text, search_volume) do

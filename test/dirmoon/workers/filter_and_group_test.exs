@@ -156,7 +156,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     plain = spelling_in_run(run, "wypozyczalnia lyzew spellingtest", 260)
     half = spelling_in_run(run, "wypozyczalnia łyżew spellingtest", 260)
     full = spelling_in_run(run, "Wypożyczalnia łyżew spellingtest", 260)
-    other = spelling_in_run(run, "wypożyczenie łyżew spellingtest", 260)
+    other = spelling_in_run(run, "wypożyczenie łyżew spellingtest", 250)
     test_process = self()
 
     expect(Dirmoon.LLMMock, :structured, 1, fn request ->
@@ -504,6 +504,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     refute_enqueued(worker: MatchSitePages)
   end
 
+  @tag :capture_log
   test "an existing site's grouping that fails its attempt enqueues no matching of pages" do
     run = insert(:run, mode: :existing_site, domain: "hotel-testowy.example", steps: build_run_steps())
     phrase_in_run(run, "hotel dla psów", 300)
@@ -540,6 +541,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     assert [%ApiRequest{service: "llm", operation: "filter_and_group"}] = Repo.all(ApiRequest)
   end
 
+  @tag :capture_log
   test "an answer with no valid niche is not recorded and the retry asks the model again" do
     run = insert(:run, steps: build_run_steps())
     kept = phrase_in_run(run, "hotel dla psów", 300)
@@ -552,7 +554,9 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
       answer(%{"niches" => [niche_answer("Hotel dla psa", [kept.id])], "rejected" => []})
     end)
 
-    assert {:error, "The AI found no topic"} = perform_job(FilterAndGroup, %{run_id: run.id}, attempt: 1)
+    assert {:error, "I couldn't sort the searches into topics this time. Resume and I'll try again."} =
+             perform_job(FilterAndGroup, %{run_id: run.id}, attempt: 1)
+
     assert Repo.all(ApiRequest) == []
     assert Niche |> from(as: :niche) |> where([niche: niche], niche.run_id == ^run.id) |> Repo.all() == []
 
@@ -564,17 +568,25 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     assert [%ApiRequest{operation: "filter_and_group"}] = Repo.all(ApiRequest)
   end
 
+  @tag :capture_log
   test "a run without phrases fails the step on the last attempt without asking the model" do
     run = insert(:run, steps: build_run_steps())
     expect(Dirmoon.LLMMock, :structured, 0, fn _request -> answer(%{}) end)
 
-    assert {:cancel, "No searches to sort into topics"} =
+    assert {:cancel,
+            "None of the searches I found could be counted, so there is nothing to sort into topics. Resuming won't change that: start a new research and describe the business in other words."} =
              perform_job(FilterAndGroup, %{run_id: run.id}, attempt: 3)
 
-    assert %RunStep{status: :failed, error: "No searches to sort into topics"} = step(run, 4)
+    assert %RunStep{
+             status: :failed,
+             error:
+               "None of the searches I found could be counted, so there is nothing to sort into topics. Resuming won't change that: start a new research and describe the business in other words."
+           } = step(run, 4)
+
     assert %Run{status: :failed} = Repo.get!(Run, run.id)
   end
 
+  @tag :capture_log
   test "without an LLM provider the step and the run fail with a readable reason" do
     run = insert(:run, steps: build_run_steps())
     phrase_in_run(run, "hotel dla psów", 300)
@@ -590,6 +602,366 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
 
   test "a Step 4 job is stopped after 10 minutes, twice its one LLM request at most" do
     assert FilterAndGroup.timeout(%Oban.Job{}) == to_timeout(minute: 10)
+  end
+
+  test "searches Step 3 left out because Google can't count them are not sent and stay left out with Step 3's reason" do
+    reason = "Google can't count searches with a symbol like ™"
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :done}))
+    kept = phrase_in_run(run, "kawa ziarnista", 300)
+    left_out = phrase_in_run(run, "starbucks reserve", 200)
+    left_out |> Ecto.Changeset.change(status: :rejected, rejection_reason: reason) |> Repo.update!()
+
+    run
+    |> step(3)
+    |> Ecto.Changeset.change(output: %{"left_out" => [%{"phrase_id" => left_out.id, "reason" => reason}]})
+    |> Repo.update!()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.map(phrases, & &1.id) == [kept.id]
+      answer(%{"niches" => [niche_answer("Kawa", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert %RunPhrase{status: :rejected, rejection_reason: ^reason, cluster_id: nil} = Repo.get!(RunPhrase, left_out.id)
+    assert %RunPhrase{status: :kept} = Repo.get!(RunPhrase, kept.id)
+  end
+
+  test "a Step 3 output from before searches were left out there leaves out nothing" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :done}, %{3 => %{"country" => %{}}}))
+    phrase = phrase_in_run(run, "kawa ziarnista", 300)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: [sent]}} ->
+      assert sent.id == phrase.id
+      answer(%{"niches" => [niche_answer("Kawa", [phrase.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "before it asks the model, the step stores how many searches it sends" do
+    run = insert(:run, steps: build_run_steps())
+    phrases = Enum.map(1..3, &phrase_in_run(run, "fraza #{&1}", 10 * &1))
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
+      assert %RunStep{progress: %{"total" => 3} = progress} = step(run, 4)
+      refute Map.has_key?(progress, "done")
+      answer(%{"niches" => [niche_answer("Frazy", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "Google's close variants of one search are sent once, the rest left out naming the kept one" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 480, trend: trend_of([400, 480])}
+    repeated = exact_in_run(run, "quillfern kettles quillfern", figures)
+    reordered = exact_in_run(run, "kettles quillfern", figures)
+    kept = exact_in_run(run, "quillfern kettle", figures)
+    joined = exact_in_run(run, "quillfern and kettles", figures)
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:sent, Enum.map(request.input.phrases, & &1.id)})
+      answer(%{"niches" => [niche_answer("Quillfern kettles", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert_received {:sent, [sent_id]}
+    assert sent_id == kept.id
+    assert %RunPhrase{status: :kept} = Repo.get!(RunPhrase, kept.id)
+
+    for variant <- [repeated, reordered, joined] do
+      assert %RunPhrase{
+               status: :rejected,
+               rejection_reason: "Google counts this as the same search as “quillfern kettle”",
+               cluster_id: nil
+             } = Repo.get!(RunPhrase, variant.id)
+    end
+
+    assert %RunStep{result: "1 topic, 3 searches left out", output: %{"rejected" => 3}} = step(run, 4)
+  end
+
+  test "of close variants the one with fewest short words, then without a repeated word, stays" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 210, trend: trend_of([200, 210])}
+    exact_in_run(run, "corri lamps lampsy", figures)
+    exact_in_run(run, "lamps for corrimal", figures)
+    kept = exact_in_run(run, "lamps corrimal", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: [sent]}} ->
+      assert sent.id == kept.id
+      answer(%{"niches" => [niche_answer("Lamps", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "of close variants the one with fewest words stays, then the shortest, even if later in the list" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 190, trend: trend_of([180, 190])}
+    exact_in_run(run, "brindlewick lamps for you", figures)
+    exact_in_run(run, "brindlewick lampsy", figures)
+    kept = exact_in_run(run, "lamps brindlewick", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: [sent]}} ->
+      assert sent.id == kept.id
+      answer(%{"niches" => [niche_answer("Lamps", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "close variants with equally plausible texts keep the earlier one in the list" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 70, trend: trend_of([60, 70])}
+    first = exact_in_run(run, "corvalis mugs", figures)
+    second = exact_in_run(run, "mugs corvalis", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: [sent]}} ->
+      assert sent.id == first.id
+      answer(%{"niches" => [niche_answer("Mugs", [first.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+    assert %RunPhrase{status: :rejected} = Repo.get!(RunPhrase, second.id)
+  end
+
+  test "unrelated searches with the same figures, and the same words with other figures, are all sent" do
+    run = insert(:run, steps: build_run_steps())
+    flat = %{search_volume: 10, trend: trend_of([10, 10])}
+    exact_in_run(run, "buy fresh tamberine beans", flat)
+    exact_in_run(run, "tamberine roaster brand", flat)
+    exact_in_run(run, "tamberine teapots", %{search_volume: 90, trend: trend_of([80, 90])})
+    exact_in_run(run, "teapots tamberine", %{search_volume: 40, trend: trend_of([30, 40])})
+    exact_in_run(run, "tamberine cups", %{search_volume: 50, trend: trend_of([50, 50]), cpc: Decimal.new("1.10")})
+    exact_in_run(run, "cups tamberine", %{search_volume: 50, trend: trend_of([50, 50]), cpc: Decimal.new("1.20")})
+    exact_in_run(run, "tamberine bowls more", flat)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.count(phrases) == 7
+      answer(%{"niches" => [niche_answer("Tamberine", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "searches with no Volume, or with only short words, are never taken for one another" do
+    run = insert(:run, steps: build_run_steps())
+    without_volume = Enum.map(["zinnober jars", "jars zinnober"], &exact_in_run(run, &1, %{search_volume: nil}))
+    without_metrics = Enum.map(["zinnober lids", "lids zinnober"], &insert_exact_run_phrase(run, &1))
+    short_words = Enum.map(["spa", "the spa"], &exact_in_run(run, &1, %{search_volume: 30}))
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.count(phrases) == 6
+      answer(%{"niches" => [niche_answer("Zinnober", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    for run_phrase <- without_volume ++ without_metrics ++ short_words do
+      assert %RunPhrase{status: :kept} = Repo.get!(RunPhrase, run_phrase.id)
+    end
+  end
+
+  test "a city run compares its searches' figures in the city it is judged on" do
+    run = insert(:run, city: "Gdańsk", city_location_code: 9_990_777, steps: build_run_steps())
+    kept = exact_in_run(run, "sylvarin bikes", %{search_volume: 300})
+    variant = exact_in_run(run, "bikes sylvarin", %{search_volume: 200})
+
+    for run_phrase <- [kept, variant] do
+      insert(:metrics, phrase: run_phrase.phrase, location_code: 9_990_777, search_volume: 40, trend: [])
+    end
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: [sent]}} ->
+      assert sent.id == kept.id
+      answer(%{"niches" => [niche_answer("Bikes", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+    assert %RunPhrase{status: :rejected} = Repo.get!(RunPhrase, variant.id)
+  end
+
+  test "a run judged on its city doesn't merge searches it has no city figures for" do
+    run = insert(:run, city: "Gdańsk", city_location_code: 9_990_778, steps: build_run_steps())
+    judged = exact_in_run(run, "morvanite tools", %{search_volume: 300})
+    insert(:metrics, phrase: judged.phrase, location_code: 9_990_778, search_volume: 40, trend: [])
+    exact_in_run(run, "orbelline pots", %{search_volume: 80})
+    exact_in_run(run, "pots orbelline", %{search_volume: 80})
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.count(phrases) == 3
+      answer(%{"niches" => [niche_answer("Tools", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "a re-run with close variants sends the same request and reuses the recorded answer" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 150, trend: trend_of([140, 150])}
+    kept = exact_in_run(run, "candles vellumbrook", figures)
+    exact_in_run(run, "vellumbrook candles", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
+      answer(%{"niches" => [niche_answer("Candles", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    run |> step(4) |> RunStep.reset_changeset() |> Repo.update!()
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+    assert Repo.aggregate(from(api_request in ApiRequest, where: api_request.run_id == ^run.id), :count) == 1
+  end
+
+  test "a Niche's Demand is the same with its close variants left out, and Step 5 reads only the kept one" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 640, trend: trend_of([600, 640])}
+    kept = exact_in_run(run, "ashgrove teas", figures)
+    exact_in_run(run, "teas ashgrove", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
+      answer(%{"niches" => [niche_answer("Teas", [kept.id])], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert %{by_niche: by_niche} = Dirmoon.Phrases.market_totals(run)
+    assert [%{demand: 640, keyword_ids: [keyword_id]}] = Map.values(by_niche)
+    assert keyword_id == kept.keyword_id
+    assert [%{id: ^keyword_id}] = Dirmoon.Phrases.top_kept_in_niches(run, 30)
+  end
+
+  test "searches that differ by a number, a short word or a word in a script without spaces are never merged" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 30, trend: trend_of([30, 30])}
+
+    texts = [
+      "pokój 2 osobowy",
+      "pokój 3 osobowy",
+      "gym near me",
+      "spa near me",
+      "car hire london",
+      "van hire london",
+      "ラーメン 新宿",
+      "ラーメン 渋谷",
+      "東京ラーメン屋",
+      "東京ラーメン店"
+    ]
+
+    run_phrases = Enum.map(texts, &exact_in_run(run, &1, figures))
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.count(phrases) == 10
+      answer(%{"niches" => [niche_answer("All", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    for run_phrase <- run_phrases do
+      assert %RunPhrase{status: :kept} = Repo.get!(RunPhrase, run_phrase.id)
+    end
+  end
+
+  test "searches typed 0 times a month are never merged" do
+    run = insert(:run, steps: build_run_steps())
+    run_phrases = Enum.map(["quorrel boots", "boots quorrel"], &exact_in_run(run, &1, %{search_volume: 0}))
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert Enum.count(phrases) == 2
+      answer(%{"niches" => [niche_answer("Boots", Enum.map(run_phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+  end
+
+  test "a variant with extra short words joins the search without them, but not one with other short words" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 320, trend: trend_of([300, 320])}
+    kept = exact_in_run(run, "brewfold roastery", figures)
+    joined = Enum.map(["a brewfold roaster", "brewfold and roaster"], &exact_in_run(run, &1, figures))
+    hire = exact_in_run(run, "car hire brewfold", figures)
+    other_hire = exact_in_run(run, "van hire brewfold", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert phrases |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort([kept.id, hire.id, other_hire.id])
+      answer(%{"niches" => [niche_answer("Brewfold", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    for variant <- joined do
+      assert %RunPhrase{
+               status: :rejected,
+               rejection_reason: "Google counts this as the same search as “brewfold roastery”"
+             } =
+               Repo.get!(RunPhrase, variant.id)
+    end
+  end
+
+  test "searches of short words only merge only when they have exactly the same words" do
+    run = insert(:run, steps: build_run_steps())
+    figures = %{search_volume: 60, trend: trend_of([60, 60])}
+    kept = exact_in_run(run, "spa the yak", figures)
+    same_words = exact_in_run(run, "the yak spa", figures)
+    fewer_words = exact_in_run(run, "yak spa", figures)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrases: phrases}} ->
+      assert phrases |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort([kept.id, fewer_words.id])
+      answer(%{"niches" => [niche_answer("Yak spa", Enum.map(phrases, & &1.id))], "rejected" => []})
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+    assert %RunPhrase{status: :rejected} = Repo.get!(RunPhrase, same_words.id)
+  end
+
+  test "a close variant whose kept search the model leaves out takes the model's reason, or is left out the same way" do
+    run = insert(:run, steps: build_run_steps())
+    rejected_figures = %{search_volume: 90, trend: trend_of([90, 90])}
+    rejected_kept = exact_in_run(run, "kites pellowind", rejected_figures)
+    rejected_variant = exact_in_run(run, "pellowind kites", rejected_figures)
+    omitted_figures = %{search_volume: 80, trend: trend_of([80, 80])}
+    omitted_kept = exact_in_run(run, "gliders pellowind", omitted_figures)
+    omitted_variant = exact_in_run(run, "pellowind gliders", omitted_figures)
+    grouped = exact_in_run(run, "pellowind shop", %{search_volume: 500})
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
+      answer(%{
+        "niches" => [niche_answer("Pellowind", [grouped.id])],
+        "rejected" => [%{"phrase_id" => rejected_kept.id, "reason" => "not about the business"}]
+      })
+    end)
+
+    assert :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert %RunPhrase{status: :rejected, rejection_reason: "not about the business"} =
+             Repo.get!(RunPhrase, rejected_variant.id)
+
+    %RunPhrase{rejection_reason: omitted_reason} = Repo.get!(RunPhrase, omitted_kept.id)
+
+    assert %RunPhrase{status: :rejected, rejection_reason: ^omitted_reason} = Repo.get!(RunPhrase, omitted_variant.id)
+    refute omitted_reason =~ "same search"
+  end
+
+  defp exact_in_run(run, text, figures) do
+    phrase = insert(:phrase, phrase: text)
+
+    insert(
+      :metrics,
+      Map.merge(%{phrase: phrase, location_code: run.location_code, cpc: Decimal.new("0.80"), trend: []}, figures)
+    )
+
+    insert(:run_phrase, run: run, phrase: phrase)
+  end
+
+  defp insert_exact_run_phrase(run, text), do: insert(:run_phrase, run: run, phrase: build(:phrase, phrase: text))
+
+  defp trend_of(volumes) do
+    volumes
+    |> Enum.with_index(1)
+    |> Enum.map(fn {volume, month} -> %{"year" => 2026, "month" => month, "search_volume" => volume} end)
   end
 
   defp phrase_in_run(run, text, search_volume) do

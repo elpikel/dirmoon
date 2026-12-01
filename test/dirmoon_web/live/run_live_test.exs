@@ -4,6 +4,7 @@ defmodule DirmoonWeb.RunLiveTest do
 
   import Phoenix.LiveViewTest
 
+  alias Dirmoon.PlainFailure
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.ApiRequest
@@ -14,6 +15,7 @@ defmodule DirmoonWeb.RunLiveTest do
   alias Dirmoon.Workers.CheckCompetition
   alias Dirmoon.Workers.ExpandPhrases
   alias Dirmoon.Workers.FailOrphanedWork
+  alias DirmoonWeb.StepProgress
 
   @brief_word ~r/\bbriefs?\b/i
 
@@ -92,10 +94,11 @@ defmodule DirmoonWeb.RunLiveTest do
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    Research.broadcast_progress(run, progress(insert(:phrase), %{checked: 6, total: 24}))
+    :ok = Research.report_progress(run, 5, %{done: 6, total: 24})
 
     assert has_element?(view, "#run-detail", "6 of 24 searches checked")
     assert has_element?(view, "#run-progress[role=progressbar][aria-valuenow='6'][aria-valuemax='24']")
+    assert has_element?(view, "#step-5-progress[role=progressbar][aria-valuenow='6'][aria-valuemax='24']")
   end
 
   test "the latest checked Phrases show who holds the top 10, coloured by verdict", %{conn: conn} do
@@ -182,12 +185,12 @@ defmodule DirmoonWeb.RunLiveTest do
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#step-5", "Who is on Google's first page for the searches people type most")
+    refute has_element?(view, "#step-5-summary")
+    assert has_element?(view, "#step-5-activity", "I'm reading the top ten results Google shows for each search")
 
-    Research.broadcast_progress(run, progress(insert(:phrase), %{checked: 4, total: 10}))
+    :ok = Research.report_progress(run, 5, %{done: 4, total: 10})
 
-    assert has_element?(view, "#step-5", "4 of 10 searches checked")
-    refute has_element?(view, "#step-5", "Who is on Google's first page for the searches people type most")
+    assert has_element?(view, "#step-5-summary", "4 of 10 searches checked")
   end
 
   test "the status row shows the sentence built from the run's state", %{conn: conn} do
@@ -282,24 +285,42 @@ defmodule DirmoonWeb.RunLiveTest do
     refute has_element?(view, "#resume-run")
   end
 
-  test "a failed Step shows an error with its reason and the run offers to resume", %{conn: conn} do
+  test "a failed Step says in plain words that it didn't finish and how to carry on, never the service's message",
+       %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
 
+    service_message =
+      "DataForSEO: Invalid Field: 'keywords'. Keyword text has invalid characters or symbols: 'starbucks reserve ™'."
+
     steps =
-      %{1 => :done, 2 => :failed}
+      %{1 => :done, 2 => :done, 3 => :failed}
       |> build_run_steps()
-      |> Enum.map(&put_error(&1, 2, "No DataForSEO credentials"))
+      |> Enum.map(&put_error(&1, 3, service_message))
 
     run = insert(:run, account: scope.account, status: :failed, steps: steps)
 
-    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+    {:ok, view, html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#step-2-status", "Failed")
-    assert has_element?(view, "#step-2-error", "No DataForSEO credentials")
+    assert has_element?(view, "#step-3-status", "Failed")
+    assert has_element?(view, "#step-3-error", "This step didn't finish.")
+    assert has_element?(view, "#run-failure", "Step 3 didn't finish.")
+
+    assert has_element?(
+             view,
+             "#run-failure-next",
+             "Resume and I'll carry on from this step; the finished steps aren't repeated."
+           )
+
+    refute has_element?(view, "#run-failure-reason")
     assert has_element?(view, "#resume-run", "Resume")
-    assert has_element?(view, "#run-status-line", "Step 2 failed: No DataForSEO credentials.")
+    assert has_element?(view, "#run-status-line", "Step 3 didn't finish. You can resume it.")
+
+    for page <- [html, render(view)], provider_text <- ["DataForSEO", "Invalid Field", "starbucks reserve"] do
+      refute page =~ provider_text
+    end
   end
 
+  @tag :capture_log
   test "a Step whose job a restart lost shows as failed with a plain reason, and resume runs it again", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     steps = 1..4 |> Map.new(&{&1, :done}) |> Map.put(5, :running) |> build_run_steps()
@@ -328,13 +349,14 @@ defmodule DirmoonWeb.RunLiveTest do
     assert %RunStep{status: :skipped, result: "No searches to check"} = Repo.get_by!(RunStep, run_id: run.id, number: 5)
   end
 
-  test "the phrases so far link to the run's results", %{conn: conn} do
+  test "an unfinished run has no link to half-collected results", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#show-phrases[href='/app/runs/#{run.id}/results']", "Show searches so far")
+    refute has_element?(view, "#show-phrases")
+    refute has_element?(view, "a[href='/app/runs/#{run.id}/results']")
   end
 
   test "the top bar of a whole-world run says Whole world", %{conn: conn} do
@@ -405,7 +427,7 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(view, "#run-status-line", "I stopped the research at step 2. You can resume it.")
   end
 
-  test "progress of a Step other than Step 5 changes nothing on the screen", %{conn: conn} do
+  test "a checked phrase broadcast for a Step other than Step 5 changes nothing on the screen", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(3)))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
@@ -419,6 +441,7 @@ defmodule DirmoonWeb.RunLiveTest do
            )
 
     refute has_element?(view, "#run-progress")
+    refute has_element?(view, "#step-3-progress[aria-valuenow]")
   end
 
   test "progress of Step 5 with nothing to check shows an empty progress bar", %{conn: conn} do
@@ -426,9 +449,273 @@ defmodule DirmoonWeb.RunLiveTest do
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    Research.broadcast_progress(run, progress(insert(:phrase), %{checked: 0, total: 0}))
+    :ok = Research.report_progress(run, 5, %{done: 0, total: 0})
 
     assert has_element?(view, "#run-progress[aria-valuemax='0'] > div[style='width: 0%']")
+  end
+
+  test "Step 2 shows under its row how many starting searches it has looked up, with a thin bar", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:run, account: scope.account, steps: build_run_steps(running_step(2)))
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    :ok = Research.report_progress(run, 2, %{done: 20, total: 40})
+
+    assert has_element?(view, "#step-2-summary", "20 of 40 starting ideas looked up")
+    assert has_element?(view, "#step-2-progress[role=progressbar][aria-valuenow='20'][aria-valuemax='40']")
+    assert has_element?(view, "#step-2-progress > div[style='width: 50%']")
+  end
+
+  test "Step 3 says how many searches it has counted and in which place", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    for {run_attrs, place, words} <- [
+          {%{country_name: "Poland"}, "country", "1,000 of 2,412 searches counted in Poland"},
+          {%{city: "Gdańsk"}, "city", "1,000 of 2,412 searches counted in Gdańsk"},
+          {%{}, "world", "1,000 of 2,412 searches counted worldwide"}
+        ] do
+      run = insert(:run, Map.merge(%{account: scope.account, steps: build_run_steps(running_step(3))}, run_attrs))
+      :ok = Research.report_progress(run, 3, %{done: 1000, total: 2412, place: place})
+
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+      assert has_element?(view, "#step-3-summary", words)
+      assert has_element?(view, "#step-3-progress[aria-valuenow='1000'][aria-valuemax='2412']")
+    end
+  end
+
+  test "the progress of a running Step is still there after a reload", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
+    :ok = Research.report_progress(run, 5, %{done: 12, total: 19})
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#step-5-summary", "12 of 19 searches checked")
+    assert has_element?(view, "#run-progress[aria-valuenow='12'][aria-valuemax='19']")
+
+    assert has_element?(
+             view,
+             "#run-status-line",
+             "I'm checking who is on Google's first page for the searches people type most (12 of 19)."
+           )
+  end
+
+  test "Step 4 says how many searches it sorts, how long it usually takes and how long so far, with a bar filling against that time",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    Enum.each([100, 120, 140], &insert_done_step(4, &1))
+    started_at = DateTime.shift(DateTime.utc_now(:second), second: -75)
+    steps = Enum.map(build_run_steps(running_step(4)), &put_started_at(&1, 4, started_at))
+    run = insert(:run, account: scope.account, steps: steps)
+    :ok = Research.report_progress(run, 4, %{total: 412})
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#step-4-summary", "412 searches to sort")
+    refute has_element?(view, "#step-4-summary", "Topics")
+
+    assert has_element?(
+             view,
+             ~s(#step-4-timer[phx-update="ignore"][data-typical-seconds="120"][data-started-at="#{DateTime.to_iso8601(started_at)}"]),
+             "usually about 2 min · 1 min 15 s so far"
+           )
+
+    assert has_element?(view, "#step-4-progress[role=progressbar][aria-valuemax='100'][aria-valuenow='62']")
+    assert has_element?(view, "#step-4-progress [data-part=fill][style='width: 62%']")
+
+    assert [hook] =
+             view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#step-4-timer")
+             |> LazyHTML.attribute("phx-hook")
+
+    assert hook =~ "Elapsed"
+  end
+
+  test "a Step running past its usual time says so calmly and its bar holds short of full", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    insert_done_step(1, 30)
+    started_at = DateTime.shift(DateTime.utc_now(:second), second: -75)
+    steps = Enum.map(build_run_steps(%{1 => :running}), &put_started_at(&1, 1, started_at))
+    run = insert(:run, account: scope.account, steps: steps)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#step-1-timer", "taking longer than usual, still working · 1 min 15 s so far")
+    assert has_element?(view, "#step-1-progress[aria-valuenow='95']")
+  end
+
+  test "a Step with no earlier run to go by shows a moving bar without a value and the time so far", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    started_at = DateTime.shift(DateTime.utc_now(:second), second: -5)
+    steps = Enum.map(build_run_steps(%{1 => :running}), &put_started_at(&1, 1, started_at))
+    run = insert(:run, account: scope.account, steps: steps)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-1-summary")
+    assert has_element?(view, "#step-1-timer", " s so far")
+    assert has_element?(view, "#step-1-progress[role=progressbar][aria-busy=true] .progress-sweep")
+    refute has_element?(view, "#step-1-progress[aria-valuenow]")
+  end
+
+  test "a running Step lists what it involves, which the browser shows one after the other", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:run, account: scope.account, steps: build_run_steps(running_step(4)))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    activities = StepProgress.activities(:filter_and_group)
+
+    assert has_element?(
+             view,
+             ~s(#step-4-activity[phx-update="ignore"] [data-part=shown][aria-hidden=true]),
+             hd(activities)
+           )
+
+    listed =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#step-4-activities li")
+      |> Enum.map(&LazyHTML.text/1)
+
+    assert listed == activities
+  end
+
+  test "a Step without a start time still shows a moving bar", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :running}))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#step-1-progress .progress-sweep")
+    refute has_element?(view, "#step-1-timer")
+  end
+
+  test "a stopped run whose Step is still marked running shows no bar and no timer", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    started_at = DateTime.shift(DateTime.utc_now(:second), second: -30)
+    steps = Enum.map(build_run_steps(running_step(3)), &put_started_at(&1, 3, started_at))
+    run = insert(:run, account: scope.account, steps: steps)
+    :ok = Research.report_progress(run, 3, %{done: 10, total: 40, place: "country"})
+    {:ok, %Run{}} = Research.stop_run(scope, run.id)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-3-progress")
+    refute has_element?(view, "#step-3-timer")
+    refute has_element?(view, "#step-3-summary", "10 of 40")
+  end
+
+  test "a Step that failed for good says why in plain words and that resuming won't help", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    for {number, reason} <- [
+          {2, PlainFailure.step_reason(:no_seeds)},
+          {2, PlainFailure.step_reason(:no_real_phrases)},
+          {4, PlainFailure.step_reason(:nothing_to_sort)}
+        ] do
+      statuses = 1..(number - 1) |> Map.new(&{&1, :done}) |> Map.put(number, :failed)
+      steps = statuses |> build_run_steps() |> Enum.map(&put_error(&1, number, reason))
+      run = insert(:run, account: scope.account, status: :failed, steps: steps)
+
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+      assert has_element?(view, "#run-failure-reason", reason)
+      assert has_element?(view, "#step-#{number}-error", reason)
+      refute has_element?(view, "#run-failure-next")
+      assert has_element?(view, "#run-status-line", "Step #{number} didn't finish.")
+      refute has_element?(view, "#run-status-line", "You can resume it.")
+      refute has_element?(view, "#resume-run")
+      assert has_element?(view, ~s(#start-new-research[href="/app/research/new"]), "Start a new research")
+    end
+  end
+
+  test "a resume sent anyway for a Step that failed for good runs that Step again without a crash", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    reason = PlainFailure.step_reason(:no_real_phrases)
+    steps = %{1 => :done, 2 => :failed} |> build_run_steps() |> Enum.map(&put_error(&1, 2, reason))
+    run = insert(:run, account: scope.account, status: :failed, steps: steps)
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    render_hook(view, "resume", %{})
+
+    assert_enqueued(worker: ExpandPhrases, args: %{run_id: run.id})
+    assert has_element?(view, "#stop-run")
+    refute has_element?(view, "#start-new-research")
+  end
+
+  test "the sentences for a Step that failed for good say what happened and what to do", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    for {number, sentence} <- [
+          {2,
+           "I couldn't turn the description into searches Google can count. Resuming won't change that: start a new research and describe the business in other words."},
+          {2,
+           "Google has no searches for these ideas: people don't type them into Google. Resuming won't change that: start a new research and describe the business in other words."},
+          {4,
+           "None of the searches I found could be counted, so there is nothing to sort into topics. Resuming won't change that: start a new research and describe the business in other words."}
+        ] do
+      statuses = 1..(number - 1) |> Map.new(&{&1, :done}) |> Map.put(number, :failed)
+      steps = statuses |> build_run_steps() |> Enum.map(&put_error(&1, number, sentence))
+      run = insert(:run, account: scope.account, status: :failed, steps: steps)
+
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+      assert has_element?(view, "#run-failure-reason", sentence)
+    end
+  end
+
+  test "a Step a paid service refused for dirmoon's account says it isn't the customer's doing and keeps Resume",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    error = "Account refused by DataForSEO: Payment Required. (40200)"
+
+    steps =
+      1..4 |> Map.new(&{&1, :done}) |> Map.put(5, :failed) |> build_run_steps() |> Enum.map(&put_error(&1, 5, error))
+
+    run = insert(:run, account: scope.account, status: :failed, steps: steps)
+
+    {:ok, view, html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#run-failure-reason", "dirmoon has a technical problem right now")
+    assert has_element?(view, "#resume-run")
+    refute has_element?(view, "#start-new-research")
+    refute html =~ "DataForSEO"
+    refute html =~ "Payment"
+  end
+
+  test "a Step whose topics couldn't be sorted this time says so and offers to resume", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    reason = "I couldn't sort the searches into topics this time. Resume and I'll try again."
+
+    steps =
+      1..3 |> Map.new(&{&1, :done}) |> Map.put(4, :failed) |> build_run_steps() |> Enum.map(&put_error(&1, 4, reason))
+
+    run = insert(:run, account: scope.account, status: :failed, steps: steps)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#run-failure-reason", reason)
+    assert has_element?(view, "#run-failure-next")
+    assert has_element?(view, "#run-status-line", "Step 4 didn't finish. You can resume it.")
+    assert has_element?(view, "#resume-run")
+    refute has_element?(view, "#start-new-research")
+  end
+
+  test "only the running Step shows progress", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    started_at = DateTime.utc_now(:second)
+    steps = Enum.map(build_run_steps(%{1 => :done, 2 => :done}), &put_started_at(&1, 1, started_at))
+    run = insert(:run, account: scope.account, status: :stopped, steps: steps)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-1-timer")
+    refute has_element?(view, "[id$='-progress']")
   end
 
   test "a running run with no Step at work says it is working on the research", %{conn: conn} do
@@ -671,6 +958,21 @@ defmodule DirmoonWeb.RunLiveTest do
 
   defp put_error(%RunStep{number: number} = step, number, error), do: %{step | error: error}
   defp put_error(step, _number, _error), do: step
+
+  defp put_started_at(%RunStep{number: number} = step, number, started_at), do: %{step | started_at: started_at}
+  defp put_started_at(step, _number, _started_at), do: step
+
+  defp insert_done_step(number, seconds) do
+    finished_at = DateTime.shift(DateTime.utc_now(:second), minute: -10)
+    steps = 1..number |> Map.new(&{&1, :done}) |> build_run_steps()
+
+    run = insert(:run, status: :awaiting_choice, steps: steps)
+
+    RunStep
+    |> Repo.get_by!(run_id: run.id, number: number)
+    |> Ecto.Changeset.change(started_at: DateTime.shift(finished_at, second: -seconds), finished_at: finished_at)
+    |> Repo.update!()
+  end
 
   defp set_status_quietly(run, status) do
     run |> Ecto.Changeset.change(status: status) |> Repo.update!()

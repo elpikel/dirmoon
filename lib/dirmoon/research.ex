@@ -7,8 +7,10 @@ defmodule Dirmoon.Research do
   sees the Scope's Account's runs (ADR-0001); a foreign id is not found.
 
   Subscribers to a run (`subscribe/1`) receive `{:run_updated, run_id}` when
-  the run or one of its Steps changes status, and
-  `{:run_progress, run_id, progress}` from `broadcast_progress/2`.
+  the run or one of its Steps changes status,
+  `{:step_progress, run_id, step_number}` when a running Step stored its
+  progress (`report_progress/3`), and `{:run_progress, run_id, progress}`
+  from `broadcast_progress/2`.
   """
 
   import Ecto.Query
@@ -31,6 +33,8 @@ defmodule Dirmoon.Research do
   @id_range 1..9_223_372_036_854_775_807
   @cancellable_job_states ~w(available scheduled retryable)
   @step_workers Enum.map(Steps.all(), & &1.worker)
+  @progress_interval_seconds 1
+  @typical_sample_size 20
 
   @doc """
   A changeset of a new run's input, for the form. The chosen country and
@@ -286,6 +290,68 @@ defmodule Dirmoon.Research do
   end
 
   @doc """
+  Stores how far the run's running Step `step_number` has got, so the run
+  screen shows it live and after a reload, and tells subscribers
+  (`{:step_progress, run_id, step_number}`) when it stored something. `progress` is
+  `%{total: integer}` for one long call on an input of that size, or
+  `%{done: integer, total: integer}` for countable work, with an optional
+  `place:` string naming where the Step is counting.
+
+  It writes only when something worth showing changed, at most about once
+  a second while `done` climbs: always for a first report,
+  a new `total` or `place`, or the last item (`done == total`), and never
+  when `done` is lower than the stored one, so a retried attempt replaying
+  what it already has doesn't move the bar back. A Step that isn't
+  running stores nothing. Returns `:ok`.
+  """
+  def report_progress(%Run{id: run_id} = run, step_number, %{total: total} = progress)
+      when is_integer(step_number) and is_integer(total) and total >= 0 do
+    reported = %{done: Map.get(progress, :done), total: total, place: Map.get(progress, :place)}
+    now = DateTime.utc_now(:second)
+
+    {stored_count, _rows} =
+      RunStep
+      |> from(as: :run_step)
+      |> where([run_step: run_step], run_step.run_id == ^run_id and run_step.number == ^step_number)
+      |> where([run_step: run_step], run_step.status == ^:running)
+      |> where_progress_worth_storing(reported, DateTime.shift(now, second: -@progress_interval_seconds))
+      |> Repo.update_all(set: [progress: stored_progress(reported), updated_at: now])
+
+    if stored_count > 0 do
+      Phoenix.PubSub.broadcast(Dirmoon.PubSub, topic(run), {:step_progress, run_id, step_number})
+    end
+
+    :ok
+  end
+
+  @doc """
+  How long Step `step_number` usually takes, in whole seconds: the median
+  of `finished_at - started_at` over the latest #{@typical_sample_size} Steps with that
+  number that finished `:done`, across all runs, or `nil` when none has.
+  Only the duration leaves the query, nothing about whose runs they were.
+  One query on the `(number, finished_at)` index of done Steps.
+  """
+  def typical_step_seconds(step_number) when is_integer(step_number) do
+    recent_durations =
+      RunStep
+      |> from(as: :run_step)
+      |> where([run_step: run_step], run_step.number == ^step_number and run_step.status == ^:done)
+      |> where([run_step: run_step], not is_nil(run_step.started_at) and not is_nil(run_step.finished_at))
+      |> order_by([run_step: run_step], desc: run_step.finished_at)
+      |> limit(@typical_sample_size)
+      |> select([run_step: run_step], %{
+        seconds: fragment("extract(epoch from ? - ?)::float8", run_step.finished_at, run_step.started_at)
+      })
+
+    recent_durations
+    |> subquery()
+    |> from(as: :recent)
+    |> select([recent: recent], fragment("percentile_cont(0.5) WITHIN GROUP (ORDER BY ?)", recent.seconds))
+    |> Repo.one()
+    |> whole_seconds()
+  end
+
+  @doc """
   Tells subscribers about a Step's progress: `{:run_progress, run_id, progress}`.
   """
   def broadcast_progress(run_or_id, progress) when is_map(progress) do
@@ -298,6 +364,25 @@ defmodule Dirmoon.Research do
   """
   def broadcast_run_updated(run_or_id) do
     Phoenix.PubSub.broadcast(Dirmoon.PubSub, topic(run_or_id), {:run_updated, run_id(run_or_id)})
+  end
+
+  defp where_progress_worth_storing(query, %{done: done, total: total, place: place}, quiet_since) do
+    where(
+      query,
+      [run_step: run_step],
+      is_nil(run_step.progress) or
+        fragment("(?->>'total')::bigint IS DISTINCT FROM ?", run_step.progress, type(^total, :integer)) or
+        fragment("?->>'place' IS DISTINCT FROM ?", run_step.progress, type(^place, :string)) or
+        (fragment("coalesce((?->>'done')::bigint, -1) < ?", run_step.progress, type(^done, :integer)) and
+           (^(done == total) or run_step.updated_at <= ^quiet_since))
+    )
+  end
+
+  defp whole_seconds(nil), do: nil
+  defp whole_seconds(seconds), do: max(round(seconds), 1)
+
+  defp stored_progress(progress) do
+    for {key, value} <- progress, not is_nil(value), into: %{}, do: {Atom.to_string(key), value}
   end
 
   defp new_run(%Scope{account: account}) do

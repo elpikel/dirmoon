@@ -23,13 +23,25 @@ defmodule Dirmoon.DataForSEO.HTTP do
   subscription to that API, whether DataForSEO reports it for the task or
   for the whole request: asking again can't help until the owner
   subscribes. Two kinds of task failure are an error to retry instead,
-  like a failed request: a refusal of the account's access, funds or rate
-  (40100, 40200–40299 but 40204; the other 401xx codes, 40101 aside, are
-  unverified and handled the same way), and a failure of DataForSEO's own
+  like a failed request: a refusal of the account's status or rate
+  (40200–40299 but 40204 and the account refusals below; the other 401xx
+  codes, 40101 aside, are unverified and handled the same way), and a failure of DataForSEO's own
   search fetch, which may pass: 40101 and the internal errors
   (50000–59999). That 40101 is such a failure, not an access refusal, comes
   from the owner's DataForSEO request log of 2026-12-01: function
   `live/advanced`, status 40101, message "Internal SE Server Error.".
+
+  Three of the account refusals mean dirmoon's own account can't be used
+  until the owner acts: 40100 (not authorized: the login), 40200 ("Payment
+  Required") and 40210 ("Insufficient Funds"). For any endpoint, for the
+  task or the whole request, whatever the HTTP status, they are
+  `Dirmoon.AccountRefusal.refused/2` (logged for the owner, never
+  retried). A rate limit (40202 and the rest of 401xx/402xx) stays an error
+  to retry. A non-200 answer whose top level says 20000 "Ok." is read by
+  its task like any other, so a failed task is reported with its own code
+  and message, never as "Ok." (the owner's Run 12 failed Step 5 with
+  "DataForSEO: Ok." twice before "Payment Required."); one with no task is
+  its HTTP status.
 
   The top 10 tells that second kind apart: a task failing with 40101 or an
   internal error, or a whole request failing with an internal error, is
@@ -41,6 +53,17 @@ defmodule Dirmoon.DataForSEO.HTTP do
   count is the `se_results_count` of a `site:` search on the organic SERP
   endpoint.
 
+  Phrase ideas and search volumes tell a refusal of one text apart: a
+  failure, of the task or of the whole request, whose message ends with
+  "invalid characters or symbols: '<text>'" is
+  `{:refused_phrase, %{status_code:, message:, phrase: text}}`. Only the
+  message is known from a real answer (the owner's run screen, 2026-12-01:
+  "Invalid Field: 'keywords'. Keyword text has invalid characters or
+  symbols: 'starbucks reserve ™'."); its status code is taken from the
+  answer as it comes (DataForSEO documents 40501 "Invalid Field"), never
+  relied on. Another endpoint whose whole request fails with such a message
+  hands it to its own failure handling, as for its failed task.
+
   Linking sites come from the Backlinks API's bulk referring domains
   endpoint, all domains in one task (`targets`): each item's
   `referring_main_domains` (distinct sites, not subdomains), matched to the
@@ -51,6 +74,7 @@ defmodule Dirmoon.DataForSEO.HTTP do
 
   @behaviour Dirmoon.DataForSEO
 
+  alias Dirmoon.AccountRefusal
   alias Dirmoon.DataForSEO
   alias Dirmoon.Spelling
   alias Dirmoon.WebPage.HostName
@@ -59,7 +83,8 @@ defmodule Dirmoon.DataForSEO.HTTP do
   @receive_timeout 130_000
   @ok_status 20_000
   @no_search_results_status 40_102
-  @account_refusal_statuses 40_100..40_299
+  @retryable_access_statuses 40_100..40_299
+  @account_refused_statuses [40_100, 40_200, 40_210]
   @google_fetch_error_status 40_101
   @no_subscription_status 40_204
   @internal_error_statuses 50_000..59_999
@@ -71,6 +96,9 @@ defmodule Dirmoon.DataForSEO.HTTP do
   @locations_path "/v3/keywords_data/google_ads/locations"
   @google_redirect_prefix "https://google.com/goto?"
   @breadcrumb_separator "›"
+  @refused_phrase_pattern ~r/invalid characters or symbols: '(.*)'\.?\s*\z/su
+
+  defguardp account_refusal?(status_code) when status_code in @account_refused_statuses
 
   defguardp google_fetch_failure?(status_code)
             when status_code == @google_fetch_error_status or status_code in @internal_error_statuses
@@ -81,7 +109,8 @@ defmodule Dirmoon.DataForSEO.HTTP do
          {:ok, answer} <-
            post_task(%{
              path: "/v3/keywords_data/google_ads/keywords_for_keywords/live",
-             task: put_requested_location(%{keywords: seeds, language_code: language_code}, request)
+             task: put_requested_location(%{keywords: seeds, language_code: language_code}, request),
+             on_failure: &refused_phrase_apart/2
            }) do
       {:ok, with_rows(answer, &phrase_rows/1)}
     end
@@ -93,7 +122,8 @@ defmodule Dirmoon.DataForSEO.HTTP do
          {:ok, answer} <-
            post_task(%{
              path: "/v3/keywords_data/google_ads/search_volume/live",
-             task: put_requested_location(%{keywords: phrases, language_code: language_code}, request)
+             task: put_requested_location(%{keywords: phrases, language_code: language_code}, request),
+             on_failure: &refused_phrase_apart/2
            }) do
       {:ok, with_rows(answer, &phrase_rows/1)}
     end
@@ -252,7 +282,7 @@ defmodule Dirmoon.DataForSEO.HTTP do
   end
 
   defp task_answer(
-         {:ok, %Req.Response{status: 200, body: %{"status_code" => @ok_status, "tasks" => [task | _rest]} = body}},
+         {:ok, %Req.Response{body: %{"status_code" => @ok_status, "tasks" => [task | _rest]} = body}},
          on_failure
        ), do: task_result(task, %{body: body, on_failure: on_failure})
 
@@ -270,8 +300,16 @@ defmodule Dirmoon.DataForSEO.HTTP do
        )
        when status_code in @internal_error_statuses and is_binary(message), do: on_failure.(body, body)
 
-  defp task_answer({:ok, %Req.Response{body: %{"status_message" => message}}}, _on_failure) when is_binary(message),
-    do: failure(message)
+  defp task_answer({:ok, %Req.Response{body: %{"status_code" => status_code} = body}}, _on_failure)
+       when account_refusal?(status_code), do: account_refused(body)
+
+  defp task_answer({:ok, %Req.Response{body: %{"status_code" => @ok_status}, status: status}}, _on_failure),
+    do: failure("HTTP #{status}")
+
+  defp task_answer({:ok, %Req.Response{body: %{"status_message" => message} = body}}, on_failure)
+       when is_binary(message) do
+    if refused_phrase_text(message), do: on_failure.(body, body), else: failure(message)
+  end
 
   defp task_answer({:ok, %Req.Response{status: status}}, _on_failure), do: failure("HTTP #{status}")
   defp task_answer({:error, exception}, _on_failure), do: exception |> Exception.message() |> failure()
@@ -282,7 +320,13 @@ defmodule Dirmoon.DataForSEO.HTTP do
   defp task_result(%{"status_code" => @no_search_results_status}, %{body: body}), do: answer(%{result: [], body: body})
   defp task_result(task, %{body: body, on_failure: on_failure}), do: on_failure.(task, body)
 
+  defp failed_answer(%{"status_code" => status_code} = task, _body) when account_refusal?(status_code),
+    do: account_refused(task)
+
   defp failed_answer(task, _body), do: task |> failure_message() |> failure()
+
+  defp account_refused(%{"status_code" => status_code} = failure),
+    do: AccountRefusal.refused("DataForSEO", %{status_code: status_code, message: failure_message(failure)})
 
   defp google_fetch_failure_apart(%{"status_code" => status_code} = task, _body)
        when google_fetch_failure?(status_code) do
@@ -292,13 +336,34 @@ defmodule Dirmoon.DataForSEO.HTTP do
 
   defp google_fetch_failure_apart(task, body), do: failed_answer(task, body)
 
+  defp refused_phrase_apart(%{"status_code" => status_code, "status_message" => message} = failure, body)
+       when is_binary(message) do
+    case refused_phrase_text(message) do
+      nil ->
+        failed_answer(failure, body)
+
+      phrase ->
+        {:error, full_message} = failure(message)
+        {:error, {:refused_phrase, %{status_code: status_code, message: full_message, phrase: phrase}}}
+    end
+  end
+
+  defp refused_phrase_apart(failure, body), do: failed_answer(failure, body)
+
+  defp refused_phrase_text(message) do
+    case Regex.run(@refused_phrase_pattern, message, capture: :all_but_first) do
+      [phrase] -> phrase
+      nil -> nil
+    end
+  end
+
   defp unavailable(reason) do
     fn
       %{"status_code" => status_code} = task, body when google_fetch_failure?(status_code) ->
         failed_answer(task, body)
 
       %{"status_code" => status_code} = task, body
-      when status_code in @account_refusal_statuses and status_code != @no_subscription_status ->
+      when status_code in @retryable_access_statuses and status_code != @no_subscription_status ->
         failed_answer(task, body)
 
       task, body ->

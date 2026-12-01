@@ -152,4 +152,23 @@
     background-size: var(--dot-pitch) var(--dot-pitch);
   }
 
+  /* An indeterminate progress bar: a third of the track sweeping across while
+     nothing tells how long the work takes. Still when motion is reduced. */
+  .progress-sweep {
+    width: 33%;
+    animation: progress-sweep 1.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .progress-sweep {
+      animation: none;
+      width: 100%;
+      opacity: 0.4;
+    }
+  }
+}
+
+@keyframes progress-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
 }

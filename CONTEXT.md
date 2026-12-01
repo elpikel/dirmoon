@@ -36,7 +36,7 @@ _Avoid_: Locale, region
 Which kind of business a Research Run is for: **New Idea** (nothing exists yet) or **Existing Site** (a site with a domain, which also gets a Site Scan). A research started from the new research form is always a New Idea; Existing Site runs can no longer be started from the app, and the ones already stored still open.
 
 **Step**:
-One of the eight parts of a Research Run (Seeds, Expansion, Volumes, Filter and Group, Competition, Current Positions, Recommendations, Brief), each with its own status and stored output. Steps 1–7 follow each other on their own and are the seven the run screen shows. Step 8 exists in code only: it started when the owner chose a Niche, which the app no longer offers, and a stored Step 8 is never shown.
+One of the eight parts of a Research Run (Seeds, Expansion, Volumes, Filter and Group, Competition, Current Positions, Recommendations, Brief), each with its own status and stored output; while it runs, its progress (how many items of how many, or the size of its one long call) is stored on it and shown under it. Steps 1–7 follow each other on their own and are the seven the run screen shows. Step 8 exists in code only: it started when the owner chose a Niche, which the app no longer offers, and a stored Step 8 is never shown.
 _Avoid_: Stage, phase, task
 
 **Step Group**:
@@ -71,7 +71,7 @@ A Phrase's Volume over the last 12 months. A Niche's trend sums its kept Phrases
 A Phrase's Volume, CPC and Trend in one location, as last fetched: one row per Phrase and location (`keyword_metrics`), shared across Accounts and reused for 30 days. Worldwide Metrics are one more location, kept under a reserved location code no real place has.
 
 **Rejected Phrase**:
-A Phrase dropped from a Research Run, kept with its reason: by the filter step, as outside the business, left out of every Niche, or beyond the limit of Phrases analysed; or by the competition check, when Google's first page couldn't be read for it ("Google's first page couldn't be read for this search"). A Niche left with no kept Phrase is no longer listed.
+A Phrase dropped from a Research Run, kept with its reason: by the Volumes step, when Google can't count searches for its text (a symbol such as ™, more than 80 characters or 10 words, or the keyword API refusing it: "Google can't count searches with a symbol like ™"); by the filter step, as outside the business, left out of every Niche, beyond the limit of Phrases analysed, another spelling of a kept Phrase, or one of Google's close variants of a kept Phrase (the same figures and the same words once order, endings, repeats and short joining words don't count: "Google counts this as the same search as “coffee roastery”"); or by the competition check, when Google's first page couldn't be read for it ("Google's first page couldn't be read for this search"). A Niche left with no kept Phrase is no longer listed.
 
 ### Competition
 
@@ -132,7 +132,7 @@ _Avoid_: Cluster (outside the table name), topic, group, segment
 A Niche still on offer (proposed or chosen, not rejected) whose Recommendation is Go or Harder.
 
 **Demand**:
-How many times a month people type a Niche's kept Phrases in the place the run is judged on, a missing Volume counting as none. The place is decided once per run: the city when the run names one and at least one of its kept Phrases has a city Volume, otherwise the country; on a city run a Niche with no city Volume then has a Demand of 0. A run with no country is judged on the whole world, on its worldwide Volumes. Phrases with the same Volume, CPC and Trend are counted once, because the keyword API reports one figure for near-identical searches.
+How many times a month people type a Niche's kept Phrases in the place the run is judged on, a missing Volume counting as none. The place is decided once per run: the city when the run names one and at least one of its kept Phrases has a city Volume, otherwise the country; on a city run a Niche with no city Volume then has a Demand of 0. A run with no country is judged on the whole world, on its worldwide Volumes. Phrases with the same Volume, CPC and Trend are counted once, because the keyword API reports one figure for near-identical searches; since Step 4 leaves Google's close variants of one search out, such a pair is now rare, and the rule stays for unrelated searches that happen to share figures.
 _Avoid_: Popularity
 
 **Recommendation**:

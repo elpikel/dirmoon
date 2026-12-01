@@ -13,7 +13,52 @@ defmodule Dirmoon.Niches.Grouping do
   letters ("wypozyczalnia lyzew", "wypożyczalnia łyżew") are one search to
   Google, which reports the same combined Volume for each: only the spelling
   with the most Polish letters is sent, and the others are rejected as its
-  spelling variants, so a Niche's Volume counts the search once. A Niche name longer than
+  spelling variants, so a Niche's Volume counts the search once. The
+  Phrases Step 3 left out because Google couldn't count them
+  (`Dirmoon.Phrases.Volumes.left_out_in_output/1`) are never sent and stay
+  rejected with Step 3's reason.
+
+  Google's close variants of one search are sent once too. The keyword API
+  reports one figure for all the forms Google treats as one search ("coffee
+  roastery", "roaster coffee", "a coffee roaster"), so they arrive as
+  separate Phrases with the same Volume, CPC and Trend. Same figures alone
+  are not enough (unrelated searches with few searches often share flat
+  figures), so the words must agree too. The rule needs no word list per
+  language:
+
+    * Only Phrases with at least one search a month in the place the run
+      is judged on (`Phrases.judged_place/1`) take part; a Volume of 0 or
+      none never merges.
+    * Each Phrase's words are split on anything that isn't a letter, mark
+      or digit and lower-cased. A word with a digit ("2", "24h") or in a
+      script written without spaces or with very short words (Chinese,
+      Japanese, Korean, Thai, Lao, Khmer, Myanmar) counts whole. Of the
+      rest, a word of up to three letters is a short word ("and", "me",
+      "car", "dla"); a longer one counts as its first five letters, so
+      endings don't ("roaster", "roasters", "roastery"; "serwis",
+      "serwisy").
+    * A group is the Phrases with the same `Demand.figures_key/1` (the key
+      Demand already counts once) and the same set of long words, order and
+      repeats aside. A Phrase with no long word groups only with Phrases
+      with exactly its short words.
+    * In a group, the kept Phrase is the one with fewest short words, then
+      the one a person most plausibly types: no repeated word, then fewest
+      words, then shortest, then the earlier in the list (highest Volume,
+      then by text). The Phrases whose short words include all of the kept
+      one's are its variants ("coffee and roaster" and "a coffee roaster"
+      of "coffee roastery"); the rest ("van hire london" beside "car hire
+      london", "spa near me" beside "gym near me") are grouped again the
+      same way, so every outcome is fixed and a re-run sends the same
+      request.
+
+  A variant is rejected as "Google counts this as the same search as
+  “…”" when its kept Phrase ends in a Niche; when the kept one is itself
+  left out, the variant shares its reason (beyond the limit, or the
+  model's), or, when the model left the kept one out of every Niche, it is
+  left out the same way.
+
+  Before it asks the model, the Step reports
+  how many Phrases it sends (`Research.report_progress/3`). A Niche name longer than
   `Niche.max_name_length/0` is cut to that length.
 
   The Phrases are in the run's market language; the model writes what the
@@ -28,15 +73,25 @@ defmodule Dirmoon.Niches.Grouping do
   alias Dirmoon.Niches
   alias Dirmoon.Niches.Niche
   alias Dirmoon.Phrases
+  alias Dirmoon.Phrases.Demand
+  alias Dirmoon.Phrases.Volumes
+  alias Dirmoon.PlainFailure
+  alias Dirmoon.Research
   alias Dirmoon.Research.Ledger
   alias Dirmoon.Research.Run
+  alias Dirmoon.Research.Steps
   alias Dirmoon.Spelling
   alias Dirmoon.WebPage.HostName
 
-  @no_phrases_error "No searches to sort into topics"
-  @no_niche_error "The AI found no topic"
+  @step_number Steps.number!(:filter_and_group)
+  @volumes_step_number Steps.number!(:volumes)
+  @no_phrases_error PlainFailure.step_reason(:nothing_to_sort)
+  @no_niche_error PlainFailure.step_reason(:no_niche)
   @beyond_limit_reason "beyond the number of searches I analyse"
   @spelling_variant_reason "another spelling of"
+  @close_variant_reason "Google counts this as the same search as"
+  @joining_word_length 3
+  @stem_length 5
   @default_rejection_reason "the AI left it out without a reason"
   @niche_forms %{one: "topic", other: "topics"}
   @rejected_forms %{one: "search left out", other: "searches left out"}
@@ -100,21 +155,37 @@ defmodule Dirmoon.Niches.Grouping do
   answer.
 
   Returns `{:ok, %{result: "9 topics, 137 searches left out", output: %{"niches" => 9, "kept" => 263, "rejected" => 137}}}`,
-  `{:error, "No searches to sort into topics"}`, `{:error, "The AI found no topic"}`
+  `{:error, PlainFailure.step_reason(:nothing_to_sort)}`, `{:error, PlainFailure.step_reason(:no_niche)}`
   or the LLM's `{:error, reason}`.
   """
   def group(%Run{} = run) do
-    {unique_phrases, spelling_variants} = run |> Phrases.list_for_run() |> split_spelling_variants()
+    left_out_by_volumes = left_out_by_volumes(run)
+    left_out_ids = MapSet.new(left_out_by_volumes, & &1.phrase_id)
+
+    {unique_spellings, spelling_variants} =
+      run
+      |> Phrases.list_for_run()
+      |> Enum.reject(&MapSet.member?(left_out_ids, &1.id))
+      |> split_spelling_variants()
+
+    {unique_phrases, close_variants} = split_close_variants(unique_spellings, Phrases.judged_place(run))
     {sent_phrases, phrases_beyond_limit} = Enum.split(unique_phrases, phrase_limit())
 
+    rejected_unsent = rejected_unsent(phrases_beyond_limit, spelling_variants) ++ left_out_by_volumes
+    beyond_limit_ids = MapSet.new(phrases_beyond_limit, & &1.id)
+
     with {:ok, phrases} <- phrases_to_send(sent_phrases),
+         :ok <- Research.report_progress(run, @step_number, %{total: length(phrases)}),
          request = request(run, phrases),
          {:ok, answer} <-
            Ledger.fetch(run, %{service: "llm", operation: "filter_and_group", request: request}, fn ->
              cleaned_grouping(request)
            end),
          {:ok, counts} <-
-           Niches.store_grouping(run, grouping(answer, rejected_unsent(phrases_beyond_limit, spelling_variants))) do
+           Niches.store_grouping(
+             run,
+             grouping(answer, rejected_unsent ++ close_variant_rejections(close_variants, answer, beyond_limit_ids))
+           ) do
       {:ok, %{result: result_line(counts), output: output(counts)}}
     end
   end
@@ -139,6 +210,114 @@ defmodule Dirmoon.Niches.Grouping do
        kept_phrase = Map.fetch!(kept_by_spelling, Spelling.without_diacritics(variant.phrase.phrase)).phrase.phrase
        %{phrase_id: variant.id, reason: "#{@spelling_variant_reason} “#{kept_phrase}”"}
      end)}
+  end
+
+  defp split_close_variants(run_phrases, place) do
+    variants =
+      run_phrases
+      |> Enum.with_index()
+      |> Enum.flat_map(&close_variant_candidate(&1, place))
+      |> Enum.group_by(& &1.key)
+      |> Enum.flat_map(fn {_key, candidates} -> close_variants_of(candidates) end)
+
+    variant_ids = MapSet.new(variants, & &1.phrase_id)
+    {Enum.reject(run_phrases, &MapSet.member?(variant_ids, &1.id)), variants}
+  end
+
+  defp close_variant_candidate({run_phrase, index}, place) do
+    case judged_figures(run_phrase, place) do
+      %{volume: volume} = figures when is_integer(volume) and volume > 0 ->
+        words = words_of(run_phrase.phrase.phrase)
+        [%{run_phrase: run_phrase, index: index, words: words, key: candidate_key(figures, words)}]
+
+      _no_searches ->
+        []
+    end
+  end
+
+  defp candidate_key(figures, %{long: [], short: short}), do: {Demand.figures_key(figures), :short_only, short}
+  defp candidate_key(figures, %{long: long}), do: {Demand.figures_key(figures), MapSet.new(long)}
+
+  defp close_variants_of([]), do: []
+
+  defp close_variants_of(candidates) do
+    kept = Enum.min_by(candidates, &{MapSet.size(&1.words.short), typing_order(&1)})
+
+    {joined, rest} =
+      candidates
+      |> List.delete(kept)
+      |> Enum.split_with(&MapSet.subset?(kept.words.short, &1.words.short))
+
+    Enum.map(
+      joined,
+      &%{phrase_id: &1.run_phrase.id, kept_id: kept.run_phrase.id, kept_text: kept.run_phrase.phrase.phrase}
+    ) ++
+      close_variants_of(rest)
+  end
+
+  defp close_variant_rejections(close_variants, %{"niches" => niches, "rejected" => rejected}, beyond_limit_ids) do
+    grouped_ids = niches |> Enum.flat_map(& &1["phrase_ids"]) |> MapSet.new()
+    model_reasons = Map.new(rejected, &{&1["phrase_id"], &1["reason"]})
+
+    Enum.flat_map(close_variants, fn %{phrase_id: phrase_id, kept_id: kept_id, kept_text: kept_text} ->
+      cond do
+        MapSet.member?(beyond_limit_ids, kept_id) ->
+          [%{phrase_id: phrase_id, reason: @beyond_limit_reason}]
+
+        MapSet.member?(grouped_ids, kept_id) ->
+          [%{phrase_id: phrase_id, reason: "#{@close_variant_reason} “#{kept_text}”"}]
+
+        Map.has_key?(model_reasons, kept_id) ->
+          [%{phrase_id: phrase_id, reason: Map.fetch!(model_reasons, kept_id)}]
+
+        true ->
+          []
+      end
+    end)
+  end
+
+  defp judged_figures(%{city_metrics: %{} = metrics}, :city), do: figures(metrics)
+  defp judged_figures(%{metrics: %{} = metrics}, place) when place in [:country, :world], do: figures(metrics)
+  defp judged_figures(_run_phrase, _place), do: nil
+
+  defp figures(metrics), do: %{volume: metrics.search_volume, cpc: metrics.cpc, trend: metrics.trend}
+
+  defp words_of(text) do
+    {long, short} =
+      text
+      |> String.downcase()
+      |> String.split(~r/[^\p{L}\p{M}\p{N}]+/u, trim: true)
+      |> Enum.split_with(&counts_whole_or_long?/1)
+
+    %{long: Enum.map(long, &stem/1), short: MapSet.new(short)}
+  end
+
+  defp counts_whole_or_long?(word), do: whole_word?(word) or String.length(word) > @joining_word_length
+
+  defp stem(word) do
+    if whole_word?(word), do: word, else: String.slice(word, 0, @stem_length)
+  end
+
+  defp whole_word?(word),
+    do: Regex.match?(~r/[\p{N}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/u, word)
+
+  defp typing_order(%{run_phrase: run_phrase, index: index, words: %{long: long}}) do
+    text = run_phrase.phrase.phrase
+    repeated? = length(long) != length(Enum.uniq(long))
+
+    {repeated?, text |> String.split() |> length(), String.length(text), index}
+  end
+
+  defp left_out_by_volumes(run) do
+    case Research.step_output(run, @volumes_step_number) do
+      {:ok, output} ->
+        output
+        |> Volumes.left_out_in_output()
+        |> Enum.map(&%{phrase_id: &1["phrase_id"], reason: &1["reason"]})
+
+      :error ->
+        []
+    end
   end
 
   defp rejected_unsent(phrases_beyond_limit, spelling_variants) do

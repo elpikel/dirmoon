@@ -14,7 +14,7 @@ defmodule Dirmoon.Phrases.Demand do
   """
   def total(rows) when is_list(rows) do
     rows
-    |> Enum.uniq_by(&near_identical_key/1)
+    |> Enum.uniq_by(&figures_key/1)
     |> Enum.map(&(&1.volume || 0))
     |> Enum.sum()
   end
@@ -32,14 +32,20 @@ defmodule Dirmoon.Phrases.Demand do
   """
   def trend(rows) when is_list(rows) do
     rows
-    |> Enum.uniq_by(&near_identical_key/1)
+    |> Enum.uniq_by(&figures_key/1)
     |> Enum.map(&(&1.trend || []))
     |> Enum.reject(&(&1 == []))
     |> summed_shared_months()
     |> Enum.take(-@trend_months)
   end
 
-  defp near_identical_key(%{volume: volume, cpc: cpc, trend: trend}) do
+  @doc """
+  What makes two rows (`%{volume:, cpc:, trend:}`) near-identical: the
+  same Volume, CPC (however many trailing zeros) and Trend. `total/1` and
+  `trend/1` count rows with the same key once; Step 4 leaves out Google's
+  close variants of one search by it (`Dirmoon.Niches.Grouping`).
+  """
+  def figures_key(%{volume: volume, cpc: cpc, trend: trend}) do
     %{volume: volume, cpc: comparable_cpc(cpc), trend: trend}
   end
 

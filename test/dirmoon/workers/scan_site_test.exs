@@ -32,6 +32,7 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     assert_enqueued(worker: MatchSitePages, args: %{run_id: site_scan.run_id})
   end
 
+  @tag :capture_log
   test "a scan that fails enqueues no matching" do
     site_scan = insert(:site_scan, status: :scanning)
     stub(Dirmoon.WebPageMock, :fetch, fn _url -> {:error, "connection refused"} end)
@@ -167,6 +168,7 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     assert %SiteScan{status: :scanning, error: nil} = Repo.reload!(site_scan)
   end
 
+  @tag :capture_log
   test "on the last attempt a site that can't be opened fails the scan with a readable reason, the run carrying on" do
     site_scan = insert(:site_scan, status: :scanning)
     run_id = site_scan.run_id
@@ -191,6 +193,7 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     assert %SiteScan{status: :scanning} = Repo.reload!(site_scan)
   end
 
+  @tag :capture_log
   test "an unexpected crash in the crawl fails the scan on the last attempt with a readable reason" do
     site_scan = insert(:site_scan, status: :scanning)
     stub(Dirmoon.WebPageMock, :fetch, fn _url -> raise "the reader broke" end)
@@ -201,6 +204,7 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     assert %Run{status: :running} = Repo.reload!(site_scan.run)
   end
 
+  @tag :capture_log
   test "an exit in the crawl fails the scan on the last attempt with a readable reason" do
     site_scan = insert(:site_scan, status: :scanning)
     stub(Dirmoon.WebPageMock, :fetch, fn _url -> exit(:reader_gone) end)
@@ -210,6 +214,7 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     assert %SiteScan{status: :failed, error: "Unexpected error: {:exit, :reader_gone}"} = Repo.reload!(site_scan)
   end
 
+  @tag :capture_log
   test "a throw in the crawl is retried before the last attempt and fails the scan on it" do
     site_scan = insert(:site_scan, status: :scanning)
     stub(Dirmoon.WebPageMock, :fetch, fn _url -> throw(:reader_gave_up) end)

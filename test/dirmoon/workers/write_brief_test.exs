@@ -195,6 +195,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert section.answer == "Zadzwoń pod numer [PHONE] i zapytaj o termin."
   end
 
+  @tag :capture_log
   test "an invalid brief is not recorded and the retry asks the model again" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)
@@ -216,6 +217,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
   end
 
+  @tag :capture_log
   test "a model answer that is not an object is an invalid brief and is not recorded" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)
@@ -230,6 +232,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
   end
 
+  @tag :capture_log
   test "a recorded brief that no longer passes validation fails the attempt without asking the model again" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)
@@ -248,6 +251,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
   end
 
+  @tag :capture_log
   test "when step 8 finally fails the page fails with the reason and picking the niche again writes it anew" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)
@@ -269,6 +273,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert %RunStep{status: :queued} = step(run, 8)
   end
 
+  @tag :capture_log
   test "without an LLM provider step 8 fails with a readable reason and the page fails" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)
@@ -305,6 +310,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert %Run{status: :awaiting_choice} = Repo.get!(Run, run.id)
   end
 
+  @tag :capture_log
   test "resuming a run whose step 8 finally failed retries nothing and picking the niche again restarts it" do
     run = run_awaiting_choice()
     niche = insert(:niche, run: run)

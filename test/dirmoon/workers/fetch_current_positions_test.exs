@@ -25,6 +25,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
     assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
+  @tag :capture_log
   test "a step that fails its attempt enqueues no matching" do
     run = existing_site_run()
     stub_ranked(fn _request -> {:error, "DataForSEO: HTTP 500"} end)
@@ -211,6 +212,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
     assert current_position(stale) == nil
   end
 
+  @tag :capture_log
   test "a failed ranked phrases request fails the attempt so the job retries" do
     run = existing_site_run()
     stub_ranked(fn _request -> {:error, "DataForSEO: HTTP 500"} end)
@@ -221,6 +223,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
     refute_enqueued(worker: RecommendNiches)
   end
 
+  @tag :capture_log
   test "a DataForSEO without credentials fails the step and the run at once" do
     run = existing_site_run()
     stub_ranked(fn _request -> {:error, :data_for_seo_not_configured} end)

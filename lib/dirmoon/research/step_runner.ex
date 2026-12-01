@@ -14,11 +14,14 @@ defmodule Dirmoon.Research.StepRunner do
 
   import Ecto.Query
 
+  alias Dirmoon.AccountRefusal
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.Pipeline
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
+
+  require Logger
 
   @not_configured_messages %{
     llm_not_configured: "No OpenAI API key",
@@ -36,8 +39,8 @@ defmodule Dirmoon.Research.StepRunner do
   run is running again by then (the Step waits and this job runs it again;
   a snooze doesn't use up an attempt). Returns `{:error, reason}` for
   Oban to retry. On the last attempt,
-  or when a client isn't configured, marks the Step and the run failed with a
-  readable reason and returns `{:cancel, reason}` so Oban stops retrying.
+  or when retrying can't help (`retry_cannot_help?/1`), logs the reason as a warning, marks the
+  Step and the run failed with it (`readable_reason/1`) and returns `{:cancel, reason}` so Oban stops retrying.
   """
   def run(%Oban.Job{args: %{"run_id" => run_id}} = job, number, step_function) when is_function(step_function, 1) do
     case Repo.get(Run, run_id) do
@@ -47,22 +50,27 @@ defmodule Dirmoon.Research.StepRunner do
   end
 
   @doc """
-  The reason a Step failed, as shown to the User: a readable message for a
-  client that isn't configured, the reason itself when it's text, and an
-  "unexpected error" line for an exception or any other term.
+  The reason a Step failed, as stored for the owner (and logged): a
+  readable message for a client that isn't configured, the reason itself
+  when it's text, and an "unexpected error" line for an exception or any
+  other term. Screens never show it (`Dirmoon.PlainFailure`).
   """
   def readable_reason(reason) when is_map_key(@not_configured_messages, reason),
     do: Map.fetch!(@not_configured_messages, reason)
+
+  def readable_reason({:account_refused, refusal}), do: AccountRefusal.stored_error(refusal)
 
   def readable_reason(reason) when is_binary(reason), do: reason
   def readable_reason(reason) when is_exception(reason), do: "Unexpected error: " <> Exception.message(reason)
   def readable_reason(reason), do: "Unexpected error: " <> inspect(reason)
 
   @doc """
-  Whether `reason` says an external client has no credentials, so retrying
-  cannot help.
+  Whether retrying cannot help: an external client has no credentials, or
+  a paid service refused dirmoon's own account (`Dirmoon.AccountRefusal`)
+  until the owner acts.
   """
-  def not_configured?(reason), do: Map.has_key?(@not_configured_messages, reason)
+  def retry_cannot_help?({:account_refused, _refusal}), do: true
+  def retry_cannot_help?(reason), do: Map.has_key?(@not_configured_messages, reason)
 
   defp run_step(%{run: run, step: step} = context, step_function) do
     if RunStep.finished?(step) do
@@ -98,11 +106,16 @@ defmodule Dirmoon.Research.StepRunner do
     if Research.running?(run), do: {:snooze, 1}, else: :ok
   end
 
-  defp record_outcome({:error, reason}, %{job: job} = context) do
-    if final_attempt?(job) or not_configured?(reason) do
+  defp record_outcome({:error, reason}, %{job: job, run: run, step: step} = context) do
+    if final_attempt?(job) or retry_cannot_help?(reason) do
       fail(context, reason)
       {:cancel, reason}
     else
+      Logger.warning(
+        "Step #{step.number} of run #{run.id}, attempt #{job.attempt} of #{job.max_attempts}, failed and will be retried: " <>
+          readable_reason(reason)
+      )
+
       {:error, reason}
     end
   end
@@ -118,8 +131,11 @@ defmodule Dirmoon.Research.StepRunner do
   end
 
   defp fail(%{run: run, step: step}, reason) do
+    error = readable_reason(reason)
+    Logger.warning("Step #{step.number} of run #{run.id} failed: #{error}")
+
     Repo.transact(fn ->
-      step |> RunStep.fail_changeset(readable_reason(reason)) |> Repo.update!()
+      step |> RunStep.fail_changeset(error) |> Repo.update!()
       fail_running_run(run)
       {:ok, run}
     end)

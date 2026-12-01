@@ -225,6 +225,7 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
     assert [%Metrics{fetched_at: ^original_fetched_at}] = Repo.all(Metrics)
   end
 
+  @tag :capture_log
   test "an API error on the second batch keeps the first in the ledger and a retry asks only for the second" do
     seeds = seed_list(35)
     run = run_with_seeds(seeds)
@@ -248,6 +249,7 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
     assert Repo.aggregate(ApiRequest, :count) == 2
   end
 
+  @tag :capture_log
   test "without DataForSEO credentials the step and the run fail with a readable reason" do
     run = run_with_seeds(seed_list(2))
     expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn _request -> {:error, :data_for_seo_not_configured} end)
@@ -259,22 +261,35 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
     assert all_enqueued() == []
   end
 
+  @tag :capture_log
   test "a run without seeds from step 1 fails the step on the last attempt without calling the API" do
     run = insert(:run, steps: build_run_steps(%{1 => :done}, %{1 => %{"seeds" => [], "questions" => []}}))
 
-    assert {:cancel, "No starting searches from step 1"} = perform_job(ExpandPhrases, %{run_id: run.id}, attempt: 3)
+    assert {:cancel,
+            "I couldn't turn the description into searches Google can count. Resuming won't change that: start a new research and describe the business in other words."} =
+             perform_job(ExpandPhrases, %{run_id: run.id}, attempt: 3)
 
-    assert %RunStep{status: :failed, error: "No starting searches from step 1"} = step(run, 2)
+    assert %RunStep{
+             status: :failed,
+             error:
+               "I couldn't turn the description into searches Google can count. Resuming won't change that: start a new research and describe the business in other words."
+           } = step(run, 2)
   end
 
+  @tag :capture_log
   test "no phrases for the seeds fail the step on the last attempt" do
     run = run_with_seeds(seed_list(2))
     expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn _request -> ideas([]) end)
 
-    assert {:cancel, "Google has no real searches for these starting ideas"} =
+    assert {:cancel,
+            "Google has no searches for these ideas: people don't type them into Google. Resuming won't change that: start a new research and describe the business in other words."} =
              perform_job(ExpandPhrases, %{run_id: run.id}, attempt: 3)
 
-    assert %RunStep{status: :failed, error: "Google has no real searches for these starting ideas"} = step(run, 2)
+    assert %RunStep{
+             status: :failed,
+             error:
+               "Google has no searches for these ideas: people don't type them into Google. Resuming won't change that: start a new research and describe the business in other words."
+           } = step(run, 2)
   end
 
   test "a whole-world run asks for phrase ideas without a location and keeps their worldwide metrics" do
@@ -308,6 +323,98 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
     assert ExpandPhrases.timeout(%Oban.Job{}) == to_timeout(minute: 10)
   end
 
+  test "a starting search Google can't count is never sent and the output counts it" do
+    run = run_with_seeds(["kawa ziarnista", "starbucks reserve ™", "kawa (palona)"])
+    text = unique_phrase_text("kawa ziarnista")
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn %{seeds: seeds} ->
+      assert seeds == ["kawa ziarnista"]
+      ideas([row(text, 100)])
+    end)
+
+    assert :ok = perform_job(ExpandPhrases, %{run_id: run.id})
+
+    assert %RunStep{status: :done, output: %{"seeds_left_out" => 2}} = step(run, 2)
+  end
+
+  test "starting searches of a C++ tutoring business are all sent" do
+    run = run_with_seeds(["c++ tutoring", "c# lessons", "c++ tutor online"])
+    text = unique_phrase_text("c++ tutoring")
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn %{seeds: seeds} ->
+      assert seeds == ["c++ tutoring", "c# lessons", "c++ tutor online"]
+      ideas([row(text, 100)])
+    end)
+
+    assert :ok = perform_job(ExpandPhrases, %{run_id: run.id})
+    assert %RunStep{status: :done, output: %{"seeds_left_out" => 0}} = step(run, 2)
+  end
+
+  @tag :capture_log
+  test "starting searches Google can count none of fail the step without calling the API" do
+    run = run_with_seeds(["starbucks reserve ™", "kawa!"])
+
+    assert {:error,
+            "I couldn't turn the description into searches Google can count. Resuming won't change that: start a new research and describe the business in other words."} =
+             perform_job(ExpandPhrases, %{run_id: run.id})
+  end
+
+  @tag :capture_log
+  test "a batch refused for one named starting search is sent again without it" do
+    run = run_with_seeds(["kawa ziarnista", "kawa specialty"])
+    text = unique_phrase_text("kawa ziarnista")
+    test_pid = self()
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 2, fn %{seeds: seeds} ->
+      send(test_pid, {:asked, seeds})
+      if "kawa specialty" in seeds, do: refusal("Kawa Specialty"), else: ideas([row(text, 100)])
+    end)
+
+    assert :ok = perform_job(ExpandPhrases, %{run_id: run.id})
+
+    assert_received {:asked, ["kawa ziarnista", "kawa specialty"]}
+    assert_received {:asked, ["kawa ziarnista"]}
+    assert %RunStep{status: :done, result: "1 real search"} = step(run, 2)
+  end
+
+  @tag :capture_log
+  test "a batch whose only starting search is refused asks for nothing more" do
+    run = run_with_seeds(["kawa specialty"])
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn _request -> refusal("kawa specialty") end)
+
+    assert {:error,
+            "Google has no searches for these ideas: people don't type them into Google. Resuming won't change that: start a new research and describe the business in other words."} =
+             perform_job(ExpandPhrases, %{run_id: run.id})
+  end
+
+  @tag :capture_log
+  test "a refusal naming no starting search of the batch fails the attempt with the service's message" do
+    run = run_with_seeds(["kawa ziarnista"])
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn _request -> refusal("something else") end)
+
+    assert {:error, "DataForSEO: " <> _message} = perform_job(ExpandPhrases, %{run_id: run.id})
+  end
+
+  test "while it looks up the starting searches, the step stores how many it has looked up, at most about once a second" do
+    run = run_with_seeds(seed_list(25))
+    test_pid = self()
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 2, fn %{seeds: seeds} ->
+      running_step = step(run, 2)
+      send(test_pid, {:progress, running_step.progress})
+      a_while_ago = DateTime.shift(running_step.updated_at, second: -5)
+      running_step |> Ecto.Changeset.change(updated_at: a_while_ago) |> Repo.update!()
+      ideas([row(unique_phrase_text(hd(seeds)), 10)])
+    end)
+
+    assert :ok = perform_job(ExpandPhrases, %{run_id: run.id})
+
+    assert_received {:progress, %{"done" => 0, "total" => 25}}
+    assert_received {:progress, %{"done" => 20, "total" => 25}}
+  end
+
   defp run_with_seeds(seeds) do
     insert(:run, steps: build_run_steps(%{1 => :done}, %{1 => %{"seeds" => seeds, "questions" => []}}))
   end
@@ -320,6 +427,16 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
 
   defp ideas(rows, overrides \\ %{}) do
     {:ok, Map.merge(%{rows: rows, raw: %{"tasks" => []}, cost: Decimal.new("0.075")}, overrides)}
+  end
+
+  defp refusal(text) do
+    {:error,
+     {:refused_phrase,
+      %{
+        status_code: 40_501,
+        message: "DataForSEO: Invalid Field: 'keywords'. Keyword text has invalid characters or symbols: '#{text}'.",
+        phrase: text
+      }}}
   end
 
   defp shift_fetch_back_to(run, fetched_at) do

@@ -8,7 +8,9 @@ defmodule Dirmoon.DataForSEO do
   `config :dirmoon, :data_for_seo_adapter`.
 
   Every paid call answers with parsed `rows` (atom keys), the `raw` response
-  body and the `cost` DataForSEO reports. CPC is in USD.
+  body and the `cost` DataForSEO reports. CPC is in USD. Any request can
+  answer `{:error, {:account_refused, %{service:, status_code:, message:}}}`
+  when DataForSEO refuses dirmoon's own account (`Dirmoon.AccountRefusal`).
   """
 
   @max_seeds 20
@@ -26,6 +28,7 @@ defmodule Dirmoon.DataForSEO do
   @type serp_row :: %{position: integer(), url: String.t(), domain: String.t(), title: String.t() | nil}
   @type answer(row) :: {:ok, %{rows: [row], raw: map(), cost: Decimal.t()}} | {:error, term()}
   @type service_error :: %{status_code: integer(), message: String.t()}
+  @type refused_phrase :: %{status_code: integer(), message: String.t(), phrase: String.t()}
   @type location :: %{location_code: integer(), name: String.t(), raw: map(), cost: Decimal.t()}
 
   @type phrase_ideas_request :: %{
@@ -76,8 +79,9 @@ defmodule Dirmoon.DataForSEO do
   @type country :: %{country_code: String.t(), location_code: integer(), name: String.t()}
   @type language :: %{language_code: String.t(), name: String.t()}
 
-  @callback phrase_ideas(phrase_ideas_request()) :: answer(phrase_row())
-  @callback search_volumes(search_volumes_request()) :: answer(phrase_row())
+  @callback phrase_ideas(phrase_ideas_request()) :: answer(phrase_row()) | {:error, {:refused_phrase, refused_phrase()}}
+  @callback search_volumes(search_volumes_request()) ::
+              answer(phrase_row()) | {:error, {:refused_phrase, refused_phrase()}}
   @callback serp_top10(serp_request()) :: answer(serp_row()) | {:error, {:service_error, service_error()}}
   @callback ranked_phrases(ranked_phrases_request()) ::
               answer(ranked_phrase_row()) | {:error, {:ranked_phrases_unavailable, ranked_phrases_unavailable()}}
@@ -92,15 +96,25 @@ defmodule Dirmoon.DataForSEO do
   @doc """
   Phrases related to up to #{@max_seeds} seeds, with their volumes in the
   request's location, or worldwide when the request has no `location_code`.
+
+  Google Ads refuses the whole request when one text has a character it
+  can't take (`Dirmoon.Phrases.Countable` keeps such texts out up front).
+  When DataForSEO's message quotes the refused text ("… invalid characters
+  or symbols: '<text>'"), for the task or the whole request, the answer is
+  `{:error, {:refused_phrase, %{status_code:, message:, phrase:}}}` with the
+  quoted text as DataForSEO wrote it; the same holds for `search_volumes/1`.
   """
-  @spec phrase_ideas(phrase_ideas_request()) :: answer(phrase_row())
+  @spec phrase_ideas(phrase_ideas_request()) :: answer(phrase_row()) | {:error, {:refused_phrase, refused_phrase()}}
   def phrase_ideas(request), do: adapter().phrase_ideas(request)
 
   @doc """
   Volume, CPC and trend for up to #{@max_phrases} phrases in the request's
-  location, or worldwide when the request has no `location_code`.
+  location, or worldwide when the request has no `location_code`. A text
+  Google Ads refuses is `{:error, {:refused_phrase, …}}`, as for
+  `phrase_ideas/1`.
   """
-  @spec search_volumes(search_volumes_request()) :: answer(phrase_row())
+  @spec search_volumes(search_volumes_request()) ::
+          answer(phrase_row()) | {:error, {:refused_phrase, refused_phrase()}}
   def search_volumes(request), do: adapter().search_volumes(request)
 
   @doc """
@@ -114,10 +128,12 @@ defmodule Dirmoon.DataForSEO do
   status code and its message (`"DataForSEO: …"`): it may pass, and it may
   be about this one search. 40101's meaning comes from the owner's
   DataForSEO request log (2026-12-01, function `live/advanced`); the other
-  401xx codes are unverified. Any other failure (a refusal of the account's
-  access, funds or rate such as 40100 or 402xx, an invalid field, a code
-  not placed, no answer at all, a timeout) is `{:error, reason}` as for the
-  other requests.
+  401xx codes are unverified. A refusal of dirmoon's own account (no
+  credit, login refused) is `{:error, {:account_refused, …}}`
+  (`Dirmoon.AccountRefusal`), as for every request. Any other failure (a
+  rate limit or another 402xx, an invalid field, a code not placed, no
+  answer at all, a timeout) is `{:error, reason}` as for the other
+  requests.
   """
   @spec serp_top10(serp_request()) :: answer(serp_row()) | {:error, {:service_error, service_error()}}
   def serp_top10(request), do: adapter().serp_top10(request)

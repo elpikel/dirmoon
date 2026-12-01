@@ -346,10 +346,9 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
     assert Decimal.equal?(cost, 0)
   end
 
-  test "a ranked phrases task refused for the account's access or funds is an error to retry, not unavailable" do
+  test "a ranked phrases task refused for the account's status or rate is an error to retry, not unavailable" do
     for {status_code, status_message} <- [
-          {40_100, "You are not authorized to access this resource."},
-          {40_210, "Insufficient Funds."},
+          {40_103, "Unverified status."},
           {40_202, "Rate limit per minute exceeded."}
         ] do
       stub_json(failed_task_body(%{status_code: status_code, status_message: status_message}))
@@ -378,10 +377,9 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
   end
 
   test "ranked phrases that fail before DataForSEO answers for the task are an error to retry" do
-    stub_json(%{"status_code" => 40_100, "status_message" => "You are not authorized to access this resource."}, 401)
+    stub_json(%{"status_code" => 40_202, "status_message" => "Rate limit per minute exceeded."}, 429)
 
-    assert HTTP.ranked_phrases(ranked_request()) ==
-             {:error, "DataForSEO: You are not authorized to access this resource."}
+    assert HTTP.ranked_phrases(ranked_request()) == {:error, "DataForSEO: Rate limit per minute exceeded."}
 
     stub_json(%{}, 500)
     assert HTTP.ranked_phrases(ranked_request()) == {:error, "DataForSEO: HTTP 500"}
@@ -410,12 +408,10 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
              {:error, "DataForSEO: Internal Error."}
   end
 
-  test "a serp top 10 task refused for the account's access, funds or rate, or with a code not placed, stays a plain error" do
+  test "a serp top 10 task refused for the account's status, subscription or rate, or with a code not placed, stays a plain error" do
     for {status_code, status_message} <- [
-          {40_100, "You are not authorized to access this resource."},
           {40_103, "Unverified status."},
           {40_204, "Access denied. Activate your subscription."},
-          {40_210, "Insufficient Funds."},
           {40_202, "Rate limit per minute exceeded."}
         ] do
       stub_json(failed_task_body(%{status_code: status_code, status_message: status_message}))
@@ -568,10 +564,10 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
     assert Decimal.equal?(cost, Decimal.new("0.0054"))
   end
 
-  test "a business profile task refused for the account's access or funds is an error to retry, not unavailable" do
-    stub_json(failed_task_body(%{status_code: 40_210, status_message: "Insufficient Funds."}))
+  test "a business profile task refused for the account's rate is an error to retry, not unavailable" do
+    stub_json(failed_task_body(%{status_code: 40_202, status_message: "Rate limit per minute exceeded."}))
 
-    assert HTTP.business_profile(business_request()) == {:error, "DataForSEO: Insufficient Funds."}
+    assert HTTP.business_profile(business_request()) == {:error, "DataForSEO: Rate limit per minute exceeded."}
   end
 
   test "linking sites are the distinct sites linking to each domain, matched by target whatever the order" do
@@ -671,8 +667,8 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
              HTTP.linking_sites(%{domains: ["hotel-testowy.example"]})
   end
 
-  test "linking sites refused for the account's funds, or failed inside DataForSEO, are an error to retry" do
-    for {status_code, status_message} <- [{40_210, "Insufficient Funds."}, {50_000, "Internal Error."}] do
+  test "linking sites refused for the account's rate, or failed inside DataForSEO, are an error to retry" do
+    for {status_code, status_message} <- [{40_202, "Rate limit per minute exceeded."}, {50_000, "Internal Error."}] do
       stub_json(failed_task_body(%{status_code: status_code, status_message: status_message}))
 
       assert HTTP.linking_sites(%{domains: ["hotel-testowy.example"]}) == {:error, "DataForSEO: " <> status_message}
@@ -720,10 +716,61 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
   end
 
   test "a failed countries or languages request returns DataForSEO's message" do
-    stub_json(%{"status_code" => 40_100, "status_message" => "You are not authorized to access this resource."}, 401)
+    stub_json(%{"status_code" => 40_000, "status_message" => "You can set only one task at a time."}, 400)
 
-    assert HTTP.countries() == {:error, "DataForSEO: You are not authorized to access this resource."}
-    assert HTTP.languages() == {:error, "DataForSEO: You are not authorized to access this resource."}
+    assert HTTP.countries() == {:error, "DataForSEO: You can set only one task at a time."}
+    assert HTTP.languages() == {:error, "DataForSEO: You can set only one task at a time."}
+  end
+
+  @tag :capture_log
+  test "a refusal of dirmoon's account, for the task or the whole request, whatever the HTTP status, is an account refusal" do
+    for {status_code, message} <- [
+          {40_100, "You are not authorized to access this resource."},
+          {40_200, "Payment Required."},
+          {40_210, "Insufficient Funds."}
+        ] do
+      refusal = {:error, {:account_refused, %{service: "DataForSEO", status_code: status_code, message: message}}}
+
+      stub_json(%{"status_code" => status_code, "status_message" => message, "cost" => 0, "tasks" => nil}, 402)
+      assert HTTP.phrase_ideas(%{seeds: ["hotel dla psów"], location_code: 2616, language_code: "pl"}) == refusal
+      assert HTTP.countries() == refusal
+
+      stub_json(failed_task_body(%{status_code: status_code, status_message: message}))
+      assert HTTP.serp_top10(%{phrase: "hotel dla psów", location_code: 2616, language_code: "pl"}) == refusal
+      assert HTTP.search_volumes(%{phrases: ["hotel"], location_code: 2616, language_code: "pl"}) == refusal
+      assert HTTP.business_profile(business_request()) == refusal
+      assert HTTP.linking_sites(%{domains: ["hotel-testowy.example"]}) == refusal
+      assert HTTP.ranked_phrases(ranked_request()) == refusal
+    end
+  end
+
+  test "an account refusal is logged for the owner with what to do" do
+    stub_json(%{"status_code" => 40_200, "status_message" => "Payment Required.", "cost" => 0, "tasks" => nil}, 402)
+
+    log = capture_log(fn -> HTTP.phrase_ideas(%{seeds: ["kawa"], location_code: 2616, language_code: "pl"}) end)
+
+    assert log =~ "[error]"
+    assert log =~ "DataForSEO refused the request: Payment Required. (40200). Top up or check the DataForSEO account"
+  end
+
+  @tag :capture_log
+  test "a failed task inside an answer whose HTTP status isn't 200 reports the task's own code and message, never \"Ok.\"" do
+    stub_json(failed_task_body(%{status_code: 40_200, status_message: "Payment Required."}), 402)
+
+    assert HTTP.serp_top10(%{phrase: "kawa", location_code: 2616, language_code: "pl"}) ==
+             {:error, {:account_refused, %{service: "DataForSEO", status_code: 40_200, message: "Payment Required."}}}
+
+    stub_json(failed_task_body(%{status_code: 40_501, status_message: "Invalid Field: 'location_code'."}), 400)
+
+    assert HTTP.serp_top10(%{phrase: "kawa", location_code: 1, language_code: "pl"}) ==
+             {:error, "DataForSEO: Invalid Field: 'location_code'."}
+  end
+
+  test "an answer whose top level says Ok. without any task, under an HTTP error, is that HTTP status" do
+    stub_json(%{"status_code" => 20_000, "status_message" => "Ok.", "tasks" => []}, 402)
+
+    assert HTTP.phrase_ideas(%{seeds: ["kawa"], location_code: 2616, language_code: "pl"}) ==
+             {:error, "DataForSEO: HTTP 402"}
   end
 
   test "a city outside Poland matches whatever accents it is typed with" do
@@ -750,12 +797,12 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
 
   test "an error status from DataForSEO returns its message" do
     stub_json(
-      %{"status_code" => 40_200, "status_message" => "Payment Required.", "cost" => 0, "tasks" => nil},
-      402
+      %{"status_code" => 40_202, "status_message" => "Rate limit per minute exceeded.", "cost" => 0, "tasks" => nil},
+      429
     )
 
     assert HTTP.phrase_ideas(%{seeds: ["hotel dla psów"], location_code: 2616, language_code: "pl"}) ==
-             {:error, "DataForSEO: Payment Required."}
+             {:error, "DataForSEO: Rate limit per minute exceeded."}
   end
 
   test "an error status at the top level of a 200 response returns its message" do
@@ -770,6 +817,38 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
 
     assert HTTP.search_volumes(%{phrases: ["hotel dla psów"], location_code: 1, language_code: "pl"}) ==
              {:error, "DataForSEO: Invalid Field: 'location_code'."}
+  end
+
+  test "a search volumes or phrase ideas task refused for one text names that text apart from other failures" do
+    message = "Invalid Field: 'keywords'. Keyword text has invalid characters or symbols: 'starbucks reserve ™'."
+    stub_json(failed_task_body(%{status_code: 40_501, status_message: message}))
+
+    refusal =
+      {:error,
+       {:refused_phrase, %{status_code: 40_501, message: "DataForSEO: " <> message, phrase: "starbucks reserve ™"}}}
+
+    assert HTTP.search_volumes(%{phrases: ["kawa", "starbucks reserve ™"], location_code: 2616, language_code: "pl"}) ==
+             refusal
+
+    assert HTTP.phrase_ideas(%{seeds: ["kawa", "starbucks reserve ™"], location_code: 2616, language_code: "pl"}) ==
+             refusal
+  end
+
+  test "a whole request refused for one text names that text too" do
+    message = "Invalid Field: 'keywords'. Keyword text has invalid characters or symbols: 'kawa (palona)'."
+    stub_json(%{"status_code" => 40_501, "status_message" => message, "cost" => 0, "tasks" => nil}, 400)
+
+    assert HTTP.search_volumes(%{phrases: ["kawa (palona)"], location_code: 2616, language_code: "pl"}) ==
+             {:error,
+              {:refused_phrase, %{status_code: 40_501, message: "DataForSEO: " <> message, phrase: "kawa (palona)"}}}
+  end
+
+  test "a whole serp top 10 request refused for its text stays a plain error" do
+    message = "Invalid Field: 'keyword'. Keyword text has invalid characters or symbols: 'kawa ™'."
+    stub_json(%{"status_code" => 40_501, "status_message" => message, "cost" => 0, "tasks" => nil})
+
+    assert HTTP.serp_top10(%{phrase: "kawa ™", location_code: 2616, language_code: "pl"}) ==
+             {:error, "DataForSEO: " <> message}
   end
 
   test "a failed task without a status message returns its status code" do

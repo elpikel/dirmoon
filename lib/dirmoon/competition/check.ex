@@ -12,8 +12,11 @@ defmodule Dirmoon.Competition.Check do
     * the LLM labels each result with a Page Type for this business, through
       the run's ledger; the answer is checked inside the ledger call, so only
       an answer labelling every result is recorded;
-    * the labels and the verdict are stored for the run and subscribers get
-      the progress.
+    * the labels and the verdict are stored for the run, subscribers get
+      the checked Phrase (`Research.broadcast_progress/2`) and the Step
+      reports how many of the picked Phrases it has been through
+      (`Research.report_progress/3`, Phrases assessed by an earlier attempt
+      counting at once).
 
   A Phrase the run already assessed is not checked again, so a retry
   continues where the last attempt stopped, and a top 10 the run already
@@ -98,18 +101,25 @@ defmodule Dirmoon.Competition.Check do
     total = length(phrases)
     assessments = Competition.assessments_for_run(run)
 
+    Research.report_progress(run, @step_number, %{
+      done: Enum.count(phrases, &Map.has_key?(assessments, &1.id)),
+      total: total
+    })
+
     phrases
     |> Enum.reduce_while(%{assessed: [], rejected: []}, fn phrase, progress ->
       case assess(run, %{phrase: phrase, assessment: Map.get(assessments, phrase.id)}) do
         {:ok, assessment} ->
           assessed = [assessment | progress.assessed]
           broadcast_progress(run, %{phrase: phrase, assessment: assessment, checked: length(assessed), total: total})
+          report_progress(run, %{progress | assessed: assessed}, total)
           {:cont, %{progress | assessed: assessed}}
 
         {:error, {:service_error, failure}} ->
           warn_service_error(run, %{phrase: phrase, failure: failure})
-
-          {:cont, %{progress | rejected: [rejected(run, %{phrase: phrase, failure: failure}) | progress.rejected]}}
+          rejected = [rejected(run, %{phrase: phrase, failure: failure}) | progress.rejected]
+          report_progress(run, %{progress | rejected: rejected}, total)
+          {:cont, %{progress | rejected: rejected}}
 
         stopped_or_error ->
           {:halt, stopped_or_error}
@@ -300,6 +310,10 @@ defmodule Dirmoon.Competition.Check do
 
   defp serp_result_line(%{position: position, url: url, domain: domain, title: title}) do
     "#{position}. #{domain}: #{title || "no title"} (#{url})"
+  end
+
+  defp report_progress(run, %{assessed: assessed, rejected: rejected}, total) do
+    Research.report_progress(run, @step_number, %{done: length(assessed) + length(rejected), total: total})
   end
 
   defp broadcast_progress(run, %{phrase: phrase, assessment: assessment, checked: checked, total: total}) do

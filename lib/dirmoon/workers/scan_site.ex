@@ -10,9 +10,11 @@ defmodule Dirmoon.Workers.ScanSite do
   `site_scan` queue.
 
   An error, or an exception, exit or throw in the crawl, is retried by Oban; the pages
-  already stored are not read again. On the last attempt the scan is marked
+  already stored are not read again. On the last attempt, or at once when
+  retrying can't help (`StepRunner.retry_cannot_help?/1`: an account refusal,
+  a missing key), the scan is marked
   failed with a readable reason
-  (`Dirmoon.Research.StepRunner.readable_reason/1`) and the job is
+  (`Dirmoon.Research.StepRunner.readable_reason/1`), which is logged too, and the job is
   cancelled. Every status change is broadcast. A scan that is no longer
   `:scanning`, or is gone, is left alone.
   """
@@ -25,6 +27,8 @@ defmodule Dirmoon.Workers.ScanSite do
   alias Dirmoon.SiteScans
   alias Dirmoon.SiteScans.Crawler
   alias Dirmoon.SiteScans.SiteScan
+
+  require Logger
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"site_scan_id" => site_scan_id}} = job) do
@@ -51,8 +55,10 @@ defmodule Dirmoon.Workers.ScanSite do
   end
 
   defp settle({:error, reason}, %{site_scan: site_scan, job: job}) do
-    if job.attempt >= job.max_attempts do
-      SiteScans.finish(site_scan, {:failed, StepRunner.readable_reason(reason)})
+    if job.attempt >= job.max_attempts or StepRunner.retry_cannot_help?(reason) do
+      error = StepRunner.readable_reason(reason)
+      Logger.warning("The Site Scan #{site_scan.id} of run #{site_scan.run_id} failed: #{error}")
+      SiteScans.finish(site_scan, {:failed, error})
       {:cancel, reason}
     else
       {:error, reason}

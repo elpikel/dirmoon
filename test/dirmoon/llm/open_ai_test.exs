@@ -1,6 +1,8 @@
 defmodule Dirmoon.LLM.OpenAITest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Dirmoon.LLM.OpenAI
 
   test "a structured request returns the decoded answer and the cost counted from the token usage" do
@@ -133,9 +135,34 @@ defmodule Dirmoon.LLM.OpenAITest do
   end
 
   test "an HTTP error returns OpenAI's message" do
-    stub_json(%{"error" => %{"message" => "Incorrect API key provided.", "type" => "invalid_request_error"}}, 401)
+    stub_json(%{"error" => %{"message" => "Rate limit reached for requests.", "code" => "rate_limit_exceeded"}}, 429)
 
-    assert OpenAI.structured(seeds_request()) == {:error, "OpenAI: Incorrect API key provided."}
+    assert OpenAI.structured(seeds_request()) == {:error, "OpenAI: Rate limit reached for requests."}
+  end
+
+  test "a refused key is an account refusal, logged without OpenAI's message, which quotes part of the key" do
+    stub_json(%{"error" => %{"message" => "Incorrect API key provided: sk-ab***yz.", "code" => "invalid_api_key"}}, 401)
+
+    log =
+      capture_log(fn ->
+        assert OpenAI.structured(seeds_request()) ==
+                 {:error, {:account_refused, %{service: "OpenAI", status_code: 401, message: "API key refused"}}}
+      end)
+
+    assert log =~ "OpenAI refused the request: API key refused (401). Check the OpenAI account"
+    refute log =~ "sk-ab"
+  end
+
+  @tag :capture_log
+  test "an exhausted quota or inactive billing is an account refusal" do
+    for code <- ~w(insufficient_quota billing_not_active account_deactivated) do
+      stub_json(%{"error" => %{"message" => "You exceeded your current quota.", "code" => code}}, 429)
+
+      assert OpenAI.structured(seeds_request()) ==
+               {:error,
+                {:account_refused,
+                 %{service: "OpenAI", status_code: 429, message: "You exceeded your current quota. [#{code}]"}}}
+    end
   end
 
   test "an HTTP error without a message returns the status" do
@@ -144,10 +171,15 @@ defmodule Dirmoon.LLM.OpenAITest do
     assert OpenAI.structured(seeds_request()) == {:error, "OpenAI: HTTP 503"}
   end
 
-  test "an HTTP error sent as JSON in a plain-text body returns OpenAI's message" do
+  @tag :capture_log
+  test "an HTTP error sent as JSON in a plain-text body is read like a JSON one" do
     stub_text(~s({"error": {"message": "Incorrect API key provided."}, "status": 401}), 401)
 
-    assert OpenAI.structured(seeds_request()) == {:error, "OpenAI: Incorrect API key provided."}
+    assert {:error, {:account_refused, %{status_code: 401}}} = OpenAI.structured(seeds_request())
+
+    stub_text(~s({"error": {"message": "The server is overloaded."}}), 503)
+
+    assert OpenAI.structured(seeds_request()) == {:error, "OpenAI: The server is overloaded."}
   end
 
   test "an HTTP error with a plain-text body returns the status" do

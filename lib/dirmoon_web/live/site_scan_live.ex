@@ -20,6 +20,7 @@ defmodule DirmoonWeb.SiteScanLive do
   use DirmoonWeb, :live_view
 
   alias Dirmoon.Format
+  alias Dirmoon.PlainFailure
   alias Dirmoon.Research.Run
   alias Dirmoon.SiteScans
   alias Dirmoon.SiteScans.Finding
@@ -111,11 +112,11 @@ defmodule DirmoonWeb.SiteScanLive do
               I haven't stored anything new for a while, so my reading stopped on my side. Press the button and I'll pick it up where it stopped.
             </p>
             <p
-              :if={not @stale?}
+              :if={not @stale? and PlainFailure.cause(@scan.error)}
               id="site-scan-error"
               class="m-0 text-sm leading-normal break-words text-on-app-2"
             >
-              {@scan.error}
+              {PlainFailure.cause(@scan.error)}
             </p>
             <p :if={not @stale?} class="m-0 text-sm leading-normal text-on-app-muted">
               Run it again and I'll read only the pages I haven't read yet.

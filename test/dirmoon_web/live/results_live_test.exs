@@ -2653,6 +2653,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
     Research.broadcast_progress(run, %{step: 5, checked: 1, total: 2})
+    Phoenix.PubSub.broadcast(Dirmoon.PubSub, "run:#{run.id}", {:step_progress, run.id, 5})
 
     assert has_element?(view, "#start-here #niche-decision")
   end
@@ -2912,7 +2913,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#competitor-prices-error",
-             "I couldn't check the prices: The check was interrupted before it finished. Try again."
+             "I couldn't check the prices. The check was interrupted before it finished. Try again."
            )
 
     view |> element("#check-prices") |> render_click()
@@ -2924,7 +2925,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#competitor-prices-status")
   end
 
-  test "a failed check says why and offers to check again", %{conn: conn} do
+  test "a failed check says it couldn't check, without the service's message, and offers to check again", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
     niche = niche_with_search(run: run)
@@ -2933,11 +2934,8 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
 
-    assert has_element?(
-             view,
-             "#competitor-prices-error.text-app-warn",
-             "I couldn't check the prices: No OpenAI API key"
-           )
+    assert has_element?(view, "#competitor-prices-error.text-app-warn", "I couldn't check the prices.")
+    refute has_element?(view, "#competitor-prices-error", "OpenAI")
 
     refute has_element?(view, "#competitor-prices-list")
 

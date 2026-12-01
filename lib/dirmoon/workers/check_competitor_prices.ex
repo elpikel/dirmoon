@@ -4,9 +4,9 @@ defmodule Dirmoon.Workers.CheckCompetitorPrices do
   its waiting Competitor Pages (`Dirmoon.PriceChecks.Checker.check/1`) and
   marks it done. Not a Step: it never touches the run's Steps or status.
 
-  An error is retried by Oban; on the last attempt, or at once when the LLM
-  has no key, the check is marked failed with a readable reason
-  (`Dirmoon.Research.StepRunner.readable_reason/1`) and the job is
+  An error is retried by Oban; on the last attempt, or at once when retrying can't help (no LLM key,
+  an account refusal, `StepRunner.retry_cannot_help?/1`), the check is marked failed with a readable reason
+  (`Dirmoon.Research.StepRunner.readable_reason/1`), which is logged too, and the job is
   cancelled. A check that is no longer `:checking` is left alone.
   """
   use Oban.Worker,
@@ -18,6 +18,8 @@ defmodule Dirmoon.Workers.CheckCompetitorPrices do
   alias Dirmoon.PriceChecks.Checker
   alias Dirmoon.PriceChecks.PriceCheck
   alias Dirmoon.Research.StepRunner
+
+  require Logger
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"price_check_id" => price_check_id}} = job) do
@@ -42,8 +44,10 @@ defmodule Dirmoon.Workers.CheckCompetitorPrices do
   end
 
   defp settle({:error, reason}, %{price_check: price_check, job: job}) do
-    if job.attempt >= job.max_attempts or StepRunner.not_configured?(reason) do
-      PriceChecks.fail(price_check, StepRunner.readable_reason(reason))
+    if job.attempt >= job.max_attempts or StepRunner.retry_cannot_help?(reason) do
+      error = StepRunner.readable_reason(reason)
+      Logger.warning("The Price Check #{price_check.id} failed: #{error}")
+      PriceChecks.fail(price_check, error)
       {:cancel, reason}
     else
       {:error, reason}

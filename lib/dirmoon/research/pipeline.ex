@@ -124,12 +124,12 @@ defmodule Dirmoon.Research.Pipeline do
     run
     |> run_steps_query()
     |> where([run_step: run_step], run_step.number in ^@user_triggered_numbers and run_step.status == ^:running)
-    |> Repo.update_all(set: [status: :queued, error: nil, started_at: nil, finished_at: nil])
+    |> Repo.update_all(set: [status: :queued, error: nil, progress: nil, started_at: nil, finished_at: nil])
 
     run
     |> run_steps_query()
     |> where([run_step: run_step], run_step.status in ^[:failed, :running])
-    |> Repo.update_all(set: [status: :waiting, error: nil, started_at: nil, finished_at: nil])
+    |> Repo.update_all(set: [status: :waiting, error: nil, progress: nil, started_at: nil, finished_at: nil])
   end
 
   defp insert_step_job(run, definition) do

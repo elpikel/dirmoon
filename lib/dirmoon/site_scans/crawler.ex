@@ -160,6 +160,7 @@ defmodule Dirmoon.SiteScans.Crawler do
   """
 
   alias Dirmoon.JsonSafe
+  alias Dirmoon.PlainFailure
   alias Dirmoon.Research.Run
   alias Dirmoon.SiteScans
   alias Dirmoon.SiteScans.OutsideFacts
@@ -185,7 +186,6 @@ defmodule Dirmoon.SiteScans.Crawler do
   @link_frontier_factor 2
   @html_content_types ["text/html", "application/xhtml+xml"]
   @read_crashed "the page could not be read"
-  @cannot_open "The site could not be opened: none of its addresses answered with a page"
 
   @doc """
   Crawls the site of a scan loaded by `Dirmoon.SiteScans.get_scanning/1`
@@ -228,7 +228,7 @@ defmodule Dirmoon.SiteScans.Crawler do
         {:ok, %{site_scan: SiteScans.put_facts(site_scan, facts), prefetched: %{home_page => {:ok, home}}}}
 
       nil ->
-        {:error, @cannot_open}
+        {:error, PlainFailure.site_not_opened()}
     end
   end
 

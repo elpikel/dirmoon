@@ -2,6 +2,8 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
   use Dirmoon.DataCase, async: true
   use Oban.Testing, repo: Dirmoon.Repo
 
+  import ExUnit.CaptureLog
+
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Pages.Page
   alias Dirmoon.PriceChecks
@@ -28,8 +30,9 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
     run_id = run.id
     :ok = Research.subscribe(run)
 
-    assert :ok = perform_job(FailOrphanedWork, %{})
+    log = capture_log(fn -> assert :ok = perform_job(FailOrphanedWork, %{}) end)
 
+    assert log =~ "Step 5 of run #{run.id} failed: its job is gone"
     assert %Run{status: :failed} = Repo.reload!(run)
     assert %RunStep{status: :failed, error: @step_reason, finished_at: %DateTime{}} = step(run, 5)
     assert step(run, 4).status == :done
@@ -59,6 +62,7 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
     end
   end
 
+  @tag :capture_log
   test "a running run whose next Step's job was cancelled fails at that Step" do
     run = insert(:run, steps: build_run_steps(%{1 => :done}))
     job_in_state(ExpandPhrases, %{run_id: run.id}, "cancelled")
@@ -70,6 +74,7 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
     assert step(run, 3).status == :waiting
   end
 
+  @tag :capture_log
   test "the matching's job or another run's Step job doesn't keep a run going" do
     run =
       insert(:run, mode: :existing_site, domain: "kancelaria-testowa.example", steps: build_run_steps(%{1 => :running}))
@@ -83,6 +88,7 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
     assert %RunStep{status: :failed, error: @step_reason} = step(run, 1)
   end
 
+  @tag :capture_log
   test "a Brief interrupted while being written fails its Step and its page with a plain reason" do
     steps = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :running) |> build_run_steps()
     run = insert(:run, steps: steps)
@@ -98,6 +104,7 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
              Repo.reload!(page)
   end
 
+  @tag :capture_log
   test "a Brief queued behind nothing, its job gone, fails the same way" do
     steps = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :queued) |> build_run_steps()
     run = insert(:run, steps: steps)
@@ -119,6 +126,7 @@ defmodule Dirmoon.Workers.FailOrphanedWorkTest do
     assert step(run, 8).status == :waiting
   end
 
+  @tag :capture_log
   test "a resumed run gets a new job for its failed Step beside the discarded one" do
     run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :running}))
     discarded = job_in_state(ExpandPhrases, %{run_id: run.id}, "discarded")

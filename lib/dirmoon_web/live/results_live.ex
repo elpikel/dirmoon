@@ -274,6 +274,8 @@ defmodule DirmoonWeb.ResultsLive do
 
   def handle_info({:run_progress, _run_id, _progress}, socket), do: {:noreply, socket}
 
+  def handle_info({:step_progress, _run_id, _step_number}, socket), do: {:noreply, socket}
+
   def handle_info({:price_check_updated, _niche_id}, socket), do: {:noreply, reload_run(socket)}
 
   def handle_info({:site_scan_updated, _run_id}, socket), do: {:noreply, reload_run(socket)}
@@ -462,7 +464,7 @@ defmodule DirmoonWeb.ResultsLive do
   defp shown_view(%{selected: nil, requested: requested}), do: requested
   defp shown_view(%{selected: _niche_page}), do: :niches
 
-  defp status_line(%{ready?: false, run: run}), do: StatusLine.sentence(%{run: run, progress: nil})
+  defp status_line(%{ready?: false, run: run}), do: StatusLine.sentence(run)
   defp status_line(%{ready?: true}), do: nil
 
   defp context_line(%{ready?: false, run: run}), do: RunDisplay.context_line(run)

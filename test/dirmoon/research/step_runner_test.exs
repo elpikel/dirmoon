@@ -2,6 +2,8 @@ defmodule Dirmoon.Research.StepRunnerTest do
   use Dirmoon.DataCase, async: true
   use Oban.Testing, repo: Dirmoon.Repo
 
+  import ExUnit.CaptureLog
+
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
@@ -96,6 +98,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert all_enqueued() == []
   end
 
+  @tag :capture_log
   test "an error before the last attempt is returned so the job is retried" do
     run = insert(:run, steps: build_run_steps())
 
@@ -104,6 +107,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert Repo.reload!(run).status == :running
   end
 
+  @tag :capture_log
   test "an error on the last attempt fails the Step with a readable reason" do
     run = insert(:run, steps: build_run_steps())
 
@@ -113,6 +117,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert %RunStep{status: :failed, error: "DataForSEO odpowiedział 500"} = step(run, 1)
   end
 
+  @tag :capture_log
   test "an error on the last attempt fails the run and leaves later Steps waiting" do
     run = insert(:run, steps: build_run_steps())
 
@@ -123,6 +128,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert all_enqueued() == []
   end
 
+  @tag :capture_log
   test "an unexpected error reason is shown as an unexpected error" do
     run = insert(:run, steps: build_run_steps())
 
@@ -149,6 +155,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert StepRunner.readable_reason({:http, 500}) == "Unexpected error: {:http, 500}"
   end
 
+  @tag :capture_log
   test "a client that is not configured fails the Step on the first attempt" do
     run = insert(:run, steps: build_run_steps())
 
@@ -159,6 +166,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert Repo.reload!(run).status == :failed
   end
 
+  @tag :capture_log
   test "subscribers to the run are notified when a Step fails" do
     run = insert(:run, steps: build_run_steps())
     :ok = Research.subscribe(run)
@@ -170,6 +178,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert step(run, 1).error == "No DataForSEO credentials"
   end
 
+  @tag :capture_log
   test "an error on the last attempt leaves a run stopped meanwhile as stopped" do
     account = insert(:account)
     run = insert(:run, account: account, steps: build_run_steps())
@@ -243,6 +252,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert_receive {:run_updated, ^run_id}
   end
 
+  @tag :capture_log
   test "a step function that raises on the last attempt fails the Step" do
     run = insert(:run, steps: build_run_steps())
 
@@ -251,6 +261,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert %RunStep{status: :failed, error: "Unexpected error: zła odpowiedź"} = step(run, 1)
   end
 
+  @tag :capture_log
   test "a step function that raises before the last attempt returns the exception so the job is retried" do
     run = insert(:run, steps: build_run_steps())
 
@@ -261,6 +272,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert Repo.reload!(run).status == :running
   end
 
+  @tag :capture_log
   test "a step function that raises on the last attempt fails the run" do
     run = insert(:run, steps: build_run_steps())
 
@@ -270,6 +282,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert Repo.reload!(run).status == :failed
   end
 
+  @tag :capture_log
   test "a step function returning an unexpected value before the last attempt is retried" do
     run = insert(:run, steps: build_run_steps())
 
@@ -279,6 +292,7 @@ defmodule Dirmoon.Research.StepRunnerTest do
     assert Repo.reload!(run).status == :running
   end
 
+  @tag :capture_log
   test "a step function returning an unexpected value on the last attempt fails the Step and the run" do
     run = insert(:run, steps: build_run_steps())
 
@@ -288,6 +302,90 @@ defmodule Dirmoon.Research.StepRunnerTest do
              step(run, 1)
 
     assert Repo.reload!(run).status == :failed
+  end
+
+  test "a failed Step's raw reason is logged for the owner" do
+    run = insert(:run, steps: build_run_steps())
+
+    log =
+      capture_log(fn ->
+        StepRunner.run(job_for(run, attempt: 3), 1, fn _run -> {:error, "DataForSEO: Invalid Field: 'keywords'."} end)
+      end)
+
+    assert log =~ "Step 1 of run #{run.id} failed: DataForSEO: Invalid Field: 'keywords'."
+  end
+
+  @tag :capture_log
+  test "a retried attempt of a Step still running keeps its start time and progress" do
+    started_at = DateTime.shift(DateTime.utc_now(:second), minute: -10)
+    steps = Enum.map(build_run_steps(%{1 => :running}), &if(&1.number == 1, do: %{&1 | started_at: started_at}, else: &1))
+    run = insert(:run, steps: steps)
+    :ok = Research.report_progress(run, 1, %{total: 12})
+    test_process = self()
+
+    StepRunner.run(job_for(run, attempt: 2), 1, fn _run ->
+      send(test_process, {:running_step, step(run, 1)})
+      {:error, :timeout}
+    end)
+
+    assert_received {:running_step, %RunStep{started_at: ^started_at, progress: %{"total" => 12}}}
+  end
+
+  test "a Step that finishes keeps no progress" do
+    run = insert(:run, steps: build_run_steps())
+
+    :ok =
+      StepRunner.run(job_for(run), 1, fn run ->
+        :ok = Research.report_progress(run, 1, %{total: 12})
+        {:ok, %{result: "gotowe", output: %{}}}
+      end)
+
+    assert %RunStep{status: :done, progress: nil} = step(run, 1)
+  end
+
+  @tag :capture_log
+  test "a Step that fails keeps no progress" do
+    run = insert(:run, steps: build_run_steps())
+
+    StepRunner.run(job_for(run, attempt: 3), 1, fn run ->
+      :ok = Research.report_progress(run, 1, %{total: 12})
+      {:error, :timeout}
+    end)
+
+    assert %RunStep{status: :failed, progress: nil} = step(run, 1)
+  end
+
+  test "a Step that finds its run stopped keeps no progress" do
+    run = insert(:run, steps: build_run_steps())
+
+    StepRunner.run(job_for(run), 1, fn run ->
+      :ok = Research.report_progress(run, 1, %{total: 12})
+      mark_stopped(run)
+      :stopped
+    end)
+
+    assert %RunStep{status: :waiting, progress: nil} = step(run, 1)
+  end
+
+  @tag :capture_log
+  test "a paid service refusing dirmoon's own account fails the Step at the first attempt, without retries" do
+    run = insert(:run, steps: build_run_steps())
+    refusal = %{service: "DataForSEO", status_code: 40_200, message: "Payment Required."}
+
+    assert {:cancel, {:account_refused, ^refusal}} =
+             StepRunner.run(job_for(run, attempt: 1), 1, fn _run -> {:error, {:account_refused, refusal}} end)
+
+    assert %RunStep{status: :failed, error: "Account refused by DataForSEO: Payment Required. (40200)"} = step(run, 1)
+    assert Repo.reload!(run).status == :failed
+  end
+
+  test "an attempt that fails and will be retried is logged with its reason" do
+    run = insert(:run, steps: build_run_steps())
+
+    log =
+      capture_log(fn -> StepRunner.run(job_for(run, attempt: 1), 1, fn _run -> {:error, "DataForSEO: HTTP 500"} end) end)
+
+    assert log =~ "Step 1 of run #{run.id}, attempt 1 of 3, failed and will be retried: DataForSEO: HTTP 500"
   end
 
   defp done_through(last_number), do: Map.new(1..last_number, &{&1, :done})

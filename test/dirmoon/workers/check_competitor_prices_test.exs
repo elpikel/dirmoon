@@ -137,6 +137,7 @@ defmodule Dirmoon.Workers.CheckCompetitorPricesTest do
     assert waiting.outcome == :waiting
   end
 
+  @tag :capture_log
   test "on the last attempt a model error fails the check with its reason" do
     %{run: run, price_check: price_check} = checking(%{domains: ["lodowisko-a.example"]})
     PriceChecks.subscribe(run)
@@ -150,6 +151,21 @@ defmodule Dirmoon.Workers.CheckCompetitorPricesTest do
     assert_received {:price_check_updated, _niche_id}
   end
 
+  @tag :capture_log
+  test "an LLM refusing dirmoon's own account fails the check at once, with a plain sentence for the screen" do
+    %{price_check: price_check} = checking(%{domains: ["lodowisko-a.example"]})
+    stub(Dirmoon.WebPageMock, :fetch, fn url -> {:ok, html_page(url, @page_text)} end)
+    refusal = %{service: "OpenAI", status_code: 429, message: "You exceeded your current quota. [insufficient_quota]"}
+    expect(Dirmoon.LLMMock, :structured, 1, fn _request -> {:error, {:account_refused, refusal}} end)
+
+    assert {:cancel, {:account_refused, _refusal}} =
+             perform_job(CheckCompetitorPrices, %{price_check_id: price_check.id})
+
+    assert %PriceCheck{status: :failed, error: "Account refused by OpenAI: " <> _message} =
+             PriceChecks.get_for_niche(price_check.niche)
+  end
+
+  @tag :capture_log
   test "without an LLM key the check fails at once and says the key is missing" do
     %{price_check: price_check} = checking(%{domains: ["lodowisko-a.example"]})
     stub(Dirmoon.WebPageMock, :fetch, fn url -> {:ok, html_page(url, @page_text)} end)
@@ -160,6 +176,7 @@ defmodule Dirmoon.Workers.CheckCompetitorPricesTest do
     assert %PriceCheck{status: :failed, error: "No OpenAI API key"} = PriceChecks.get_for_niche(price_check.niche)
   end
 
+  @tag :capture_log
   test "an answer without a list of offers is not stored and fails the check on the last attempt" do
     %{price_check: price_check} = checking(%{domains: ["lodowisko-a.example"]})
     stub(Dirmoon.WebPageMock, :fetch, fn url -> {:ok, html_page(url, @page_text)} end)
@@ -174,6 +191,7 @@ defmodule Dirmoon.Workers.CheckCompetitorPricesTest do
     refute ApiRequest |> where(service: "llm") |> Repo.exists?()
   end
 
+  @tag :capture_log
   test "an unexpected crash fails the check on the last attempt with a readable reason" do
     %{price_check: price_check} = checking(%{domains: ["lodowisko-a.example"]})
     stub(Dirmoon.WebPageMock, :fetch, fn _url -> raise ArgumentError, "zepsuty adres" end)

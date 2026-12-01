@@ -14,6 +14,20 @@ defmodule Dirmoon.Research.PipelineTest do
   alias Dirmoon.Workers.RecommendNiches
   alias Dirmoon.Workers.WriteBrief
 
+  test "resuming clears the progress of the Steps it runs again" do
+    steps =
+      Enum.map(build_run_steps(%{1 => :done, 2 => :running, 8 => :running}), fn step ->
+        if step.number in [2, 8], do: %{step | progress: %{"done" => 5, "total" => 10}}, else: step
+      end)
+
+    run = insert(:run, status: :stopped, steps: steps)
+
+    :ok = Pipeline.resume(run)
+
+    assert %RunStep{status: :waiting, progress: nil} = Repo.get_by!(RunStep, run_id: run.id, number: 2)
+    assert %RunStep{status: :queued, progress: nil} = Repo.get_by!(RunStep, run_id: run.id, number: 8)
+  end
+
   test "advancing enqueues the next waiting Step" do
     run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :done}))
 

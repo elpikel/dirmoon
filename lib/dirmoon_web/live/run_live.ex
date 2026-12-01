@@ -10,7 +10,7 @@ defmodule DirmoonWeb.RunLive do
   """
   use DirmoonWeb, :live_view
 
-  alias Dirmoon.Competition
+  alias Dirmoon.PlainFailure
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
@@ -20,10 +20,12 @@ defmodule DirmoonWeb.RunLive do
   alias Dirmoon.WebPage.HostName
   alias DirmoonWeb.RunDisplay
   alias DirmoonWeb.SiteScanAdvice
+  alias DirmoonWeb.StepProgress
 
   @competition_step Steps.number!(:competition)
   @checked_phrases_limit 8
   @not_found_message "Research not found"
+  @step_not_finished "This step didn't finish."
 
   @step_hints %{
     seeds: "I guess what customers might type into Google, and the questions they ask",
@@ -71,18 +73,33 @@ defmodule DirmoonWeb.RunLive do
             </span>
             <span class="flex min-w-0 flex-auto flex-col gap-[3px]">
               <span class={["text-sm", step_name_class(step.status)]}>{step.name}</span>
-              <span class={[
-                "text-xs",
-                if(step.status == :running, do: "text-on-app-2", else: "text-on-app-muted")
-              ]}>
+              <span
+                :if={step.summary}
+                id={"step-#{step.number}-summary"}
+                class={[
+                  "text-xs",
+                  if(step.status == :running, do: "text-on-app-2", else: "text-on-app-muted")
+                ]}
+              >
                 {step.summary}
               </span>
+              <.step_activities
+                :if={step.progress}
+                number={step.number}
+                activities={step.progress.activities}
+              />
+              <.step_progress
+                :if={step.progress}
+                number={step.number}
+                name={step.name}
+                progress={step.progress}
+              />
               <span
-                :if={step.status == :failed and step.error}
+                :if={step.status == :failed}
                 id={"step-#{step.number}-error"}
                 class="text-xs text-app-warn"
               >
-                {step.error}
+                {step_failure_line(step.error)}
               </span>
             </span>
             <.step_status id={"step-#{step.number}-status"} status={step.status} />
@@ -96,7 +113,6 @@ defmodule DirmoonWeb.RunLive do
           <.competition_detail
             :if={@detail == :competition}
             step={@current_step}
-            progress={@progress}
             checked_phrases={@streams.checked_phrases}
           />
           <.step_detail :if={@detail == :step} step={@current_step} />
@@ -124,15 +140,6 @@ defmodule DirmoonWeb.RunLive do
 
           <div class="mt-auto flex flex-wrap items-center gap-2.5">
             <.button
-              :if={@run.status in [:running, :stopped, :failed]}
-              id="show-phrases"
-              variant={if(@run.status == :running, do: "lime", else: "outline")}
-              size="large"
-              navigate={@results_path}
-            >
-              Show searches so far
-            </.button>
-            <.button
               :if={@run.status == :running}
               id="stop-run"
               variant="outline"
@@ -143,7 +150,16 @@ defmodule DirmoonWeb.RunLive do
               Stop
             </.button>
             <.button
-              :if={@run.status in [:stopped, :failed]}
+              :if={@failed_for_good?}
+              id="start-new-research"
+              variant="lime"
+              size="large"
+              navigate={~p"/app/research/new"}
+            >
+              Start a new research
+            </.button>
+            <.button
+              :if={@run.status in [:stopped, :failed] and not @failed_for_good?}
               id="resume-run"
               variant="lime"
               size="large"
@@ -155,6 +171,72 @@ defmodule DirmoonWeb.RunLive do
           </div>
         </div>
       </section>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Activities">
+        export default {
+          mounted() {
+            this.activities = Array.from(this.el.querySelectorAll("li"), (item) => item.textContent.trim())
+            this.shown = this.el.querySelector("[data-part=shown]")
+            this.index = 0
+            this.timer = setInterval(() => this.next(), 4000)
+          },
+          destroyed() {
+            clearInterval(this.timer)
+          },
+          next() {
+            this.index = (this.index + 1) % this.activities.length
+            const text = this.activities[this.index]
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              this.shown.textContent = text
+              return
+            }
+            this.shown.style.opacity = "0"
+            setTimeout(() => {
+              this.shown.textContent = text
+              this.shown.style.opacity = "1"
+            }, 300)
+          }
+        }
+      </script>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Elapsed">
+        const twoDigits = (number) => String(number).padStart(2, "0")
+
+        const elapsed = (seconds) => {
+          if (seconds < 60) return `${seconds} s`
+          if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${twoDigits(seconds % 60)} s`
+          return `${Math.floor(seconds / 3600)} h ${twoDigits(Math.floor((seconds % 3600) / 60))} min`
+        }
+
+        export default {
+          mounted() {
+            this.tick()
+            this.timer = setInterval(() => this.tick(), 1000)
+          },
+          destroyed() {
+            clearInterval(this.timer)
+          },
+          tick() {
+            const { startedAt, typicalSeconds, usual, overrun, cap } = this.el.dataset
+            const started = Date.parse(startedAt)
+            if (Number.isNaN(started)) return
+            const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000))
+            const soFar = `${elapsed(seconds)} so far`
+            const timing = this.el.querySelector("[data-part=timing]") || this.el
+            const typical = Number(typicalSeconds)
+
+            if (!typical) {
+              timing.textContent = soFar
+              return
+            }
+
+            timing.textContent = `${seconds > typical ? overrun : usual} · ${soFar}`
+            const percent = Math.min(Math.floor((seconds * 100) / typical), Number(cap))
+            const bar = this.el.querySelector("[role=progressbar]")
+            const fill = this.el.querySelector("[data-part=fill]")
+            if (bar) bar.setAttribute("aria-valuenow", percent)
+            if (fill) fill.style.width = `${percent}%`
+          }
+        }
+      </script>
     </Layouts.app>
     """
   end
@@ -170,10 +252,7 @@ defmodule DirmoonWeb.RunLive do
 
         {:ok,
          socket
-         |> assign(
-           progress: nil,
-           site_scan: SiteScans.status_of(run)
-         )
+         |> assign(site_scan: SiteScans.status_of(run))
          |> stream_configure(:checked_phrases, dom_id: &"checked-phrase-#{&1.keyword_id}")
          |> stream(:checked_phrases, [])
          |> assign_run(run)}
@@ -188,16 +267,17 @@ defmodule DirmoonWeb.RunLive do
     {:noreply, reload_run(socket)}
   end
 
+  def handle_info({:step_progress, _run_id, _step_number}, socket) do
+    {:noreply, reload_run(socket)}
+  end
+
   def handle_info({:run_progress, _run_id, %{step: @competition_step} = progress}, socket) do
     entry = Map.take(progress, [:keyword_id, :phrase, :holders, :verdict])
-    %{run: run} = socket.assigns
 
     {:noreply,
      socket
-     |> assign(:progress, progress)
      |> stream_delete(:checked_phrases, entry)
-     |> stream_insert(:checked_phrases, entry, at: 0, limit: @checked_phrases_limit)
-     |> assign_run(run)}
+     |> stream_insert(:checked_phrases, entry, at: 0, limit: @checked_phrases_limit)}
   end
 
   def handle_info({:run_progress, _run_id, _other_step_progress}, socket) do
@@ -261,8 +341,122 @@ defmodule DirmoonWeb.RunLive do
     """
   end
 
+  attr :number, :integer, required: true
+  attr :activities, :list, required: true
+
+  defp step_activities(assigns) do
+    ~H"""
+    <span
+      id={"step-#{@number}-activity"}
+      phx-hook=".Activities"
+      phx-update="ignore"
+      class="text-xs text-on-app-2"
+    >
+      <span
+        data-part="shown"
+        aria-hidden="true"
+        class="motion-safe:transition-opacity motion-safe:duration-300"
+      >
+        {hd(@activities)}
+      </span>
+      <ul id={"step-#{@number}-activities"} class="sr-only">
+        <li :for={activity <- @activities}>{activity}</li>
+      </ul>
+    </span>
+    """
+  end
+
+  attr :number, :integer, required: true
+  attr :name, :string, required: true
+  attr :progress, :map, required: true
+
+  defp step_progress(%{progress: %{done: done}} = assigns) when is_integer(done) do
+    ~H"""
+    <div
+      id={"step-#{@number}-progress"}
+      role="progressbar"
+      aria-label={"Progress: #{@name}"}
+      aria-valuemin="0"
+      aria-valuemax={@progress.total}
+      aria-valuenow={@progress.done}
+      class="mt-1 h-1 max-w-[320px] overflow-hidden rounded-pill bg-app-line"
+    >
+      <div
+        class="h-full bg-accent transition-[width] duration-500"
+        style={"width: #{StepProgress.percent(@progress)}%"}
+      >
+      </div>
+    </div>
+    """
+  end
+
+  defp step_progress(%{progress: %{started_at: %DateTime{}, typical_seconds: typical_seconds}} = assigns)
+       when is_integer(typical_seconds) do
+    assigns = assign(assigns, :now, DateTime.utc_now())
+
+    ~H"""
+    <div
+      id={"step-#{@number}-timer"}
+      phx-hook=".Elapsed"
+      phx-update="ignore"
+      data-started-at={DateTime.to_iso8601(@progress.started_at)}
+      data-typical-seconds={@progress.typical_seconds}
+      data-usual={StepProgress.usual_words(@progress.typical_seconds)}
+      data-overrun={StepProgress.overrun_words()}
+      data-cap={StepProgress.time_percent_cap()}
+      class="mt-1 flex max-w-[320px] flex-col gap-1"
+    >
+      <span data-part="timing" class="font-mono text-[11px] text-on-app-muted">
+        {StepProgress.timing(@progress, @now)}
+      </span>
+      <div
+        id={"step-#{@number}-progress"}
+        role="progressbar"
+        aria-label={"Progress: #{@name}"}
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={StepProgress.time_percent(@progress, @now)}
+        class="h-1 overflow-hidden rounded-pill bg-app-line"
+      >
+        <div
+          data-part="fill"
+          class="h-full bg-accent transition-[width] duration-1000 ease-linear"
+          style={"width: #{StepProgress.time_percent(@progress, @now)}%"}
+        >
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp step_progress(assigns) do
+    ~H"""
+    <div class="mt-1 flex max-w-[320px] flex-col gap-1">
+      <span
+        :if={@progress.started_at}
+        id={"step-#{@number}-timer"}
+        phx-hook=".Elapsed"
+        phx-update="ignore"
+        data-started-at={DateTime.to_iso8601(@progress.started_at)}
+        data-part="timing"
+        class="font-mono text-[11px] text-on-app-muted"
+      >
+        {StepProgress.timing(@progress, DateTime.utc_now())}
+      </span>
+      <div
+        id={"step-#{@number}-progress"}
+        role="progressbar"
+        aria-label={"Progress: #{@name}"}
+        aria-busy="true"
+        class="h-1 overflow-hidden rounded-pill bg-app-line"
+      >
+        <div data-part="sweep" class="progress-sweep h-full rounded-pill bg-accent"></div>
+      </div>
+    </div>
+    """
+  end
+
   attr :step, :map, required: true
-  attr :progress, :map, default: nil
   attr :checked_phrases, :any, required: true
 
   defp competition_detail(assigns) do
@@ -271,20 +465,24 @@ defmodule DirmoonWeb.RunLive do
       <span class="font-mono text-[11px] text-on-app-muted">
         step {@step.label_number} · {@step.name}
       </span>
-      <%= if @progress do %>
+      <%= if @step.progress && @step.progress.done do %>
         <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
-          {Competition.checked_line(@progress.checked, @progress.total)}
+          {@step.progress.line}
         </span>
         <div
           id="run-progress"
           role="progressbar"
           aria-label="Searches checked"
           aria-valuemin="0"
-          aria-valuemax={@progress.total}
-          aria-valuenow={@progress.checked}
+          aria-valuemax={@step.progress.total}
+          aria-valuenow={@step.progress.done}
           class="h-2 overflow-hidden rounded-pill bg-app-line"
         >
-          <div class="h-full bg-accent" style={"width: #{progress_percent(@progress)}%"}></div>
+          <div
+            class="h-full bg-accent transition-[width] duration-500"
+            style={"width: #{StepProgress.percent(@step.progress)}%"}
+          >
+          </div>
         </div>
       <% else %>
         <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
@@ -363,14 +561,22 @@ defmodule DirmoonWeb.RunLive do
   defp state_detail(%{run: %Run{status: :failed}, step: %{status: :failed}} = assigns) do
     ~H"""
     <div class="flex flex-col gap-3">
-      <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
-        Step {@step.number} failed.
+      <span id="run-failure" class="text-2xl leading-tight font-bold tracking-[-0.02em]">
+        Step {@step.number} didn't finish.
       </span>
-      <p id="run-failure-reason" class="m-0 text-[15px] leading-normal text-app-warn">
-        {@step.error}
+      <p
+        :if={PlainFailure.cause(@step.error)}
+        id="run-failure-reason"
+        class="m-0 text-[15px] leading-normal text-app-warn"
+      >
+        {PlainFailure.cause(@step.error)}
       </p>
-      <p class="m-0 text-[15px] leading-normal text-on-app-2">
-        Resume and I'll start from this step. I won't repeat the steps that are done.
+      <p
+        :if={PlainFailure.resume_helps?(@step.error)}
+        id="run-failure-next"
+        class="m-0 text-[15px] leading-normal text-on-app-2"
+      >
+        Resume and I'll carry on from this step; the finished steps aren't repeated.
       </p>
     </div>
     """
@@ -430,29 +636,41 @@ defmodule DirmoonWeb.RunLive do
   end
 
   defp assign_run(socket, run) do
-    %{progress: progress} = socket.assigns
     short_description = RunDisplay.short_description(run.description)
     current_step = StatusLine.current_step(run)
-    step_rows = step_rows(run, progress)
+    typical_seconds = typical_seconds(socket, run)
+    step_rows = step_rows(run, typical_seconds)
 
     assign(socket,
+      typical_seconds: typical_seconds,
       page_title: "Research · #{short_description}",
       run: run,
       step_rows: step_rows,
       current_step: current_step && Enum.find(step_rows, &(&1.number == current_step.number)),
       detail: detail(run, current_step),
+      failed_for_good?: failed_for_good?(run, current_step),
       short_description: short_description,
       context_line: RunDisplay.context_line(run),
-      status_line: StatusLine.sentence(%{run: run, progress: progress}),
+      status_line: StatusLine.sentence(run),
       results_path: RunDisplay.results_path(run)
     )
   end
 
-  defp step_rows(%Run{steps: steps}, progress) do
+  defp typical_seconds(socket, %Run{steps: steps}) do
+    known = Map.get(socket.assigns, :typical_seconds, %{})
+
+    steps
+    |> Enum.filter(&(&1.status == :running and not Map.has_key?(known, &1.number)))
+    |> Map.new(&{&1.number, Research.typical_step_seconds(&1.number)})
+    |> Map.merge(known)
+  end
+
+  defp step_rows(%Run{steps: steps} = run, typical_seconds) do
     steps_by_number = Map.new(steps, &{&1.number, &1})
 
     Enum.map(Steps.shown(), fn %{number: number, key: key, name: name} ->
       step = Map.get(steps_by_number, number, %RunStep{number: number, status: :waiting})
+      progress = StepProgress.view(run, step, Map.get(typical_seconds, number))
 
       %{
         number: number,
@@ -460,30 +678,26 @@ defmodule DirmoonWeb.RunLive do
         name: name,
         status: step.status,
         summary: step_summary(step, %{key: key, progress: progress}),
+        progress: progress,
         error: step.error
       }
     end)
   end
 
-  defp step_summary(%RunStep{status: :running, number: @competition_step}, %{
-         progress: %{step: @competition_step, checked: checked, total: total}
-       }) do
-    Competition.checked_line(checked, total)
-  end
+  defp failed_for_good?(%Run{status: :failed}, %RunStep{status: :failed, error: error}),
+    do: not PlainFailure.resume_helps?(error)
 
+  defp failed_for_good?(_run, _step), do: false
+
+  defp step_failure_line(error), do: PlainFailure.cause(error) || @step_not_finished
+
+  defp step_summary(_step, %{progress: %{line: line}}), do: line
   defp step_summary(%RunStep{result: result}, _context) when is_binary(result), do: result
   defp step_summary(_step, %{key: key}), do: Map.fetch!(@step_hints, key)
 
   defp detail(%Run{status: :running}, %RunStep{number: @competition_step}), do: :competition
   defp detail(%Run{status: :running}, _step), do: :step
   defp detail(_not_running, _step), do: :state
-
-  defp progress_percent(%{checked: checked, total: total}) when is_integer(total) and total > 0 do
-    percent = round(checked * 100 / total)
-    min(percent, 100)
-  end
-
-  defp progress_percent(_progress), do: 0
 
   defp step_label_number(number), do: number |> Integer.to_string() |> String.pad_leading(2, "0")
 

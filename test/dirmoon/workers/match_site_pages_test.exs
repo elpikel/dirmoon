@@ -357,6 +357,19 @@ defmodule Dirmoon.Workers.MatchSitePagesTest do
     assert_received {:site_scan_updated, ^run_id}
   end
 
+  test "an LLM refusing dirmoon's own account stores the matching as failed at the first attempt" do
+    site_scan = done_scan()
+    niche(site_scan.run, ["hotel dla psów"])
+    scanned_page(site_scan, "/hotel")
+    refusal = %{service: "OpenAI", status_code: 401, message: "API key refused"}
+    stub(Dirmoon.LLMMock, :structured, fn _request -> {:error, {:account_refused, refusal}} end)
+
+    assert {:cancel, {:account_refused, ^refusal}} =
+             perform_job(MatchSitePages, %{run_id: site_scan.run_id}, attempt: 1)
+
+    assert %SiteScan{facts: %{"matching" => %{"done" => false, "reason" => "failed"}}} = Repo.reload!(site_scan)
+  end
+
   test "an answer without a list of matches is not stored, so the next attempt asks again" do
     site_scan = done_scan()
     boarding = niche(site_scan.run, ["hotel dla psów"])

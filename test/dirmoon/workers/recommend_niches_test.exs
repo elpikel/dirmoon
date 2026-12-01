@@ -105,6 +105,7 @@ defmodule Dirmoon.Workers.RecommendNichesTest do
     assert all_enqueued() == []
   end
 
+  @tag :capture_log
   test "a run without proposed niches fails the step with a readable reason on the last attempt" do
     run = insert(:run, steps: build_run_steps(done_through(6)))
     insert(:niche, run: run, status: :rejected)

@@ -2,10 +2,12 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
   use Dirmoon.DataCase, async: true
   use Oban.Testing, repo: Dirmoon.Repo
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Dirmoon.Phrases.Metrics
   alias Dirmoon.Phrases.Phrase
+  alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Research.ApiRequest
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
@@ -151,6 +153,7 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
     assert %Run{city_location_code: nil} = Repo.get!(Run, run.id)
   end
 
+  @tag :capture_log
   test "a failed city lookup fails the attempt, records nothing and asks for no volumes" do
     run = volumes_run(%{city: "Gdańsk"})
     kept_phrase(run, "hotel dla psów")
@@ -318,6 +321,7 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
     assert Repo.aggregate(ApiRequest, :count) == 3
   end
 
+  @tag :capture_log
   test "an API error fails the attempt and a retry asks only for what is still missing" do
     run = volumes_run()
     phrase = kept_phrase(run, "hotel dla psów")
@@ -389,6 +393,228 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
     assert FetchVolumes.timeout(%Oban.Job{}) == to_timeout(minute: 20)
   end
 
+  test "a search with a symbol Google can't count is never sent and is left out with a plain reason" do
+    run = volumes_run()
+    countable = kept_phrase(run, "kawa ziarnista")
+    symbol = kept_phrase(run, "starbucks reserve")
+    Repo.update!(Ecto.Changeset.change(symbol, phrase: symbol.phrase <> " ™"))
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn %{phrases: phrases} ->
+      assert phrases == [countable.phrase]
+      volumes([row(countable.phrase, 90)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert %RunPhrase{status: :rejected, rejection_reason: "Google can't count searches with a symbol like ™"} =
+             Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: symbol.id)
+
+    assert %RunPhrase{status: :kept} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: countable.id)
+    %RunPhrase{id: left_out_id} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: symbol.id)
+
+    assert %RunStep{
+             status: :done,
+             result: "Poland, the last 12 months, 1 search left out: Google can't count it",
+             output: %{
+               "left_out" => [
+                 %{"phrase_id" => ^left_out_id, "reason" => "Google can't count searches with a symbol like ™"}
+               ]
+             }
+           } = step(run, 3)
+  end
+
+  @tag :capture_log
+  test "a batch refused for one named search is sent again without it, and that search is left out" do
+    run = volumes_run()
+    kept = kept_phrase(run, "kawa ziarnista")
+    refused = kept_phrase(run, "kawa specialty")
+    test_pid = self()
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 2, fn %{phrases: phrases} ->
+      send(test_pid, {:asked, phrases})
+
+      if refused.phrase in phrases do
+        refusal(refused.phrase)
+      else
+        volumes(Enum.map(phrases, &row(&1, 50)))
+      end
+    end)
+
+    log = capture_log(fn -> assert :ok = perform_job(FetchVolumes, %{run_id: run.id}) end)
+
+    assert_received {:asked, [_first, _second]}
+    assert_received {:asked, [asked_again]}
+    assert asked_again == kept.phrase
+    assert log =~ "status 40501"
+    assert log =~ "Keyword text has invalid characters or symbols"
+
+    assert %RunPhrase{status: :rejected, rejection_reason: "Google couldn't count this search because of a symbol in it"} =
+             Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: refused.id)
+
+    assert %Metrics{search_volume: 50} = Repo.get_by!(Metrics, keyword_id: kept.id)
+
+    assert %RunStep{status: :done, result: "Poland, the last 12 months, 1 search left out: Google can't count it"} =
+             step(run, 3)
+  end
+
+  @tag :capture_log
+  test "a refusal naming no search of the batch splits the batch until the refused search is alone, then leaves it out" do
+    run = volumes_run()
+    [first, second] = Enum.map(["rower miejski", "rower górski"], &kept_phrase(run, &1))
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 3, fn %{phrases: phrases} ->
+      if second.phrase in phrases, do: refusal("something else entirely"), else: volumes(Enum.map(phrases, &row(&1, 10)))
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert %RunPhrase{status: :kept} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: first.id)
+    assert %RunPhrase{status: :rejected} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: second.id)
+  end
+
+  @tag :capture_log
+  test "after five named refusals in one batch the rest is split in halves, so the step always ends" do
+    run = volumes_run()
+    phrases = Enum.map(1..8, &kept_phrase(run, "fraza numer #{&1}"))
+    {refused, fine} = Enum.split(phrases, 6)
+    refused_texts = Enum.map(refused, & &1.phrase)
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 9, fn %{phrases: asked} ->
+      case Enum.find(refused_texts, &(&1 in asked)) do
+        nil -> volumes(Enum.map(asked, &row(&1, 10)))
+        text -> refusal(text)
+      end
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    for phrase <- refused do
+      assert %RunPhrase{status: :rejected} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: phrase.id)
+    end
+
+    for phrase <- fine do
+      assert %RunPhrase{status: :kept} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: phrase.id)
+    end
+
+    assert %RunStep{result: "Poland, the last 12 months, 6 searches left out: Google can't count them"} = step(run, 3)
+  end
+
+  test "while it counts, the step stores how many of the kept searches have numbers, fresh ones counting from the start" do
+    run = volumes_run()
+    fresh = kept_phrase(run, "świeża fraza")
+    insert(:metrics, phrase: fresh, location_code: run.location_code, fetched_at: days_ago(1))
+    stale = kept_phrase(run, "nieznana fraza")
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn %{phrases: [asked]} ->
+      assert %RunStep{progress: %{"done" => 1, "total" => 2, "place" => "country"}} = step(run, 3)
+      volumes([row(asked, 10)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert %Metrics{search_volume: 10} = Repo.get_by!(Metrics, keyword_id: stale.id)
+    assert %RunStep{status: :done, progress: nil} = step(run, 3)
+  end
+
+  test "a whole-world run counts its progress worldwide" do
+    run = insert(:whole_world_run, steps: build_run_steps(%{1 => :done, 2 => :done}))
+    kept_phrase(run, "kayak rental")
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn %{phrases: [asked]} ->
+      assert %RunStep{progress: %{"place" => "world"}} = step(run, 3)
+      volumes([row(asked, 10)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+  end
+
+  @tag :capture_log
+  test "when one half of a split batch fails for another reason, the other half isn't sent and the step fails" do
+    run = volumes_run()
+    [first, second] = Enum.map(["rower miejski", "rower górski"], &kept_phrase(run, &1))
+
+    Dirmoon.DataForSEOMock
+    |> expect(:search_volumes, 1, fn %{phrases: [_one, _two]} -> refusal("something else entirely") end)
+    |> expect(:search_volumes, 1, fn %{phrases: [asked]} ->
+      assert asked == first.phrase
+      {:error, "DataForSEO: Insufficient Funds."}
+    end)
+
+    assert {:error, "DataForSEO: Insufficient Funds."} = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert %RunPhrase{status: :kept} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: second.id)
+    assert %RunStep{status: :running} = step(run, 3)
+  end
+
+  @tag :capture_log
+  test "a search refused while counting in the city is left out too" do
+    run = volumes_run(%{city: "Gdańsk", city_location_code: @city_location_code})
+    phrase = kept_phrase(run, "kawa specialty")
+    insert(:metrics, phrase: phrase, location_code: run.location_code)
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn %{phrases: [asked], location_code: @city_location_code} ->
+      refusal(asked)
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert %RunPhrase{status: :rejected} = Repo.get_by!(RunPhrase, run_id: run.id, keyword_id: phrase.id)
+
+    assert %RunStep{result: "Poland and Gdańsk, the last 12 months, 1 search left out: Google can't count it"} =
+             step(run, 3)
+  end
+
+  @tag :capture_log
+  test "a search left out while counting in the country is not sent for the city" do
+    run = volumes_run(%{city: "Gdańsk", city_location_code: @city_location_code})
+    kept = kept_phrase(run, "kawa ziarnista")
+    refused = kept_phrase(run, "kawa specialty")
+    test_pid = self()
+
+    stub(Dirmoon.DataForSEOMock, :search_volumes, fn %{phrases: phrases, location_code: location_code} ->
+      send(test_pid, {:asked, location_code, phrases})
+      if refused.phrase in phrases, do: refusal(refused.phrase), else: volumes(Enum.map(phrases, &row(&1, 10)))
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    assert_received {:asked, @city_location_code, city_phrases}
+    assert city_phrases == [kept.phrase]
+  end
+
+  @tag :capture_log
+  test "a retried attempt sends only what is still missing and its stored progress doesn't go back" do
+    run = volumes_run()
+    link_phrases(run, Enum.map(1..1001, &unique_phrase_text("fraza #{&1}")))
+    symbol = kept_phrase(run, "starbucks reserve")
+    symbol |> Ecto.Changeset.change(phrase: symbol.phrase <> " ™") |> Repo.update!()
+
+    Dirmoon.DataForSEOMock
+    |> expect(:search_volumes, 1, fn %{phrases: phrases} ->
+      assert Enum.count_until(phrases, 1001) == 1000
+      running_step = step(run, 3)
+
+      running_step
+      |> Ecto.Changeset.change(updated_at: DateTime.shift(running_step.updated_at, second: -5))
+      |> Repo.update!()
+
+      volumes(Enum.map(phrases, &row(&1, 10)))
+    end)
+    |> expect(:search_volumes, 1, fn %{phrases: [_last]} -> {:error, "DataForSEO: timeout"} end)
+
+    assert {:error, "DataForSEO: timeout"} = perform_job(FetchVolumes, %{run_id: run.id})
+    assert %RunStep{status: :running, progress: %{"done" => 1000, "total" => 1001}} = step(run, 3)
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn %{phrases: [last]} ->
+      refute last =~ "™"
+      assert %RunStep{progress: %{"done" => 1000, "total" => 1001}} = step(run, 3)
+      volumes([row(last, 10)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id}, attempt: 2)
+    assert %RunStep{status: :done} = step(run, 3)
+  end
+
   defp volumes_run(attrs \\ %{}) do
     insert(:run, Map.merge(%{steps: build_run_steps(%{1 => :done, 2 => :done})}, attrs))
   end
@@ -410,7 +636,7 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
       )
 
     Repo.insert_all(
-      Dirmoon.Phrases.RunPhrase,
+      RunPhrase,
       Enum.map(
         phrases,
         &%{run_id: run.id, keyword_id: &1.id, status: :kept, inserted_at: now, updated_at: now}
@@ -429,6 +655,16 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
 
   defp volumes(rows, overrides \\ %{}) do
     {:ok, Map.merge(%{rows: rows, raw: %{"tasks" => []}, cost: Decimal.new("0.075")}, overrides)}
+  end
+
+  defp refusal(text) do
+    {:error,
+     {:refused_phrase,
+      %{
+        status_code: 40_501,
+        message: "DataForSEO: Invalid Field: 'keywords'. Keyword text has invalid characters or symbols: '#{text}'.",
+        phrase: text
+      }}}
   end
 
   defp days_ago(days), do: DateTime.shift(DateTime.utc_now(:second), day: -days)

@@ -453,6 +453,109 @@ defmodule Dirmoon.ResearchTest do
     assert run_id == run.id
   end
 
+  test "a running Step's reported progress is stored on its row and its subscribers are told" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :running}))
+    :ok = Research.subscribe(run)
+
+    :ok = Research.report_progress(run, 2, %{done: 3, total: 40})
+
+    assert %RunStep{progress: %{"done" => 3, "total" => 40} = progress} = run_step(run, 2)
+    refute Map.has_key?(progress, "place")
+    assert_receive {:step_progress, run_id, 2}
+    assert run_id == run.id
+  end
+
+  test "progress climbing within a second isn't stored again, but the last item always is" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :running}))
+    :ok = Research.report_progress(run, 2, %{done: 3, total: 40})
+    :ok = Research.subscribe(run)
+
+    :ok = Research.report_progress(run, 2, %{done: 4, total: 40})
+
+    assert %RunStep{progress: %{"done" => 3}} = run_step(run, 2)
+    refute_receive {:step_progress, _run_id, _step_number}
+
+    :ok = Research.report_progress(run, 2, %{done: 40, total: 40})
+
+    assert %RunStep{progress: %{"done" => 40}} = run_step(run, 2)
+  end
+
+  test "progress climbing after a second is stored" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :running}))
+    :ok = Research.report_progress(run, 2, %{done: 3, total: 40})
+    step = run_step(run, 2)
+    step |> Ecto.Changeset.change(updated_at: DateTime.shift(step.updated_at, second: -2)) |> Repo.update!()
+
+    :ok = Research.report_progress(run, 2, %{done: 4, total: 40})
+
+    assert %RunStep{progress: %{"done" => 4}} = run_step(run, 2)
+  end
+
+  test "lower progress, as a retried attempt replays its first items, never replaces what is stored" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :running}))
+    :ok = Research.report_progress(run, 2, %{done: 30, total: 40})
+    step = run_step(run, 2)
+    step |> Ecto.Changeset.change(updated_at: DateTime.shift(step.updated_at, second: -2)) |> Repo.update!()
+
+    :ok = Research.report_progress(run, 2, %{done: 5, total: 40})
+
+    assert %RunStep{progress: %{"done" => 30}} = run_step(run, 2)
+  end
+
+  test "a new total or a new place is stored at once" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :running}))
+    :ok = Research.report_progress(run, 3, %{done: 10, total: 40, place: "country"})
+
+    :ok = Research.report_progress(run, 3, %{done: 10, total: 38, place: "country"})
+    assert %RunStep{progress: %{"total" => 38}} = run_step(run, 3)
+
+    :ok = Research.report_progress(run, 3, %{done: 2, total: 38, place: "city"})
+    assert %RunStep{progress: %{"done" => 2, "place" => "city"}} = run_step(run, 3)
+  end
+
+  test "the size of one long call is stored once, without a count of done items" do
+    run = insert(:run, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :done, 4 => :running}))
+
+    :ok = Research.report_progress(run, 4, %{total: 412})
+    :ok = Research.report_progress(run, 4, %{total: 412})
+
+    assert %RunStep{progress: %{"total" => 412} = progress} = run_step(run, 4)
+    refute Map.has_key?(progress, "done")
+  end
+
+  test "progress of a Step that isn't running is not stored and tells nobody" do
+    run = insert(:run, status: :stopped, steps: build_run_steps(%{1 => :done, 2 => :waiting}))
+    :ok = Research.subscribe(run)
+
+    :ok = Research.report_progress(run, 2, %{done: 3, total: 40})
+
+    assert %RunStep{progress: nil} = run_step(run, 2)
+    refute_receive {:step_progress, _run_id, _step_number}
+  end
+
+  test "a Step's usual time is the median of its latest finished runs, whatever Account they belong to" do
+    Enum.each([100, 140, 120], &done_step_taking(4, &1))
+    done_step_taking(5, 999)
+    failed = done_step_taking(4, 999)
+    failed |> Ecto.Changeset.change(status: :failed) |> Repo.update!()
+
+    assert Research.typical_step_seconds(4) == 120
+  end
+
+  test "a Step's usual time looks only at its latest twenty runs" do
+    Enum.each(1..20, fn _number -> done_step_taking(4, 60) end)
+    done_step_taking(4, 600, DateTime.shift(DateTime.utc_now(:second), day: -1))
+
+    assert Research.typical_step_seconds(4) == 60
+  end
+
+  test "a Step that never finished before has no usual time, and one that took no time counts as a second" do
+    assert Research.typical_step_seconds(6) == nil
+
+    done_step_taking(7, 0)
+    assert Research.typical_step_seconds(7) == 1
+  end
+
   test "the form's changeset of a new run starts empty, with the Account set" do
     scope = scope_for(insert(:account))
 
@@ -702,6 +805,17 @@ defmodule Dirmoon.ResearchTest do
   defp done_through(last_number) do
     Map.new(1..last_number, &{&1, :done})
   end
+
+  defp done_step_taking(number, seconds, finished_at \\ DateTime.utc_now(:second)) do
+    run = insert(:run, account: insert(:account), status: :awaiting_choice, steps: build_run_steps(%{number => :done}))
+
+    run
+    |> run_step(number)
+    |> Ecto.Changeset.change(started_at: DateTime.shift(finished_at, second: -seconds), finished_at: finished_at)
+    |> Repo.update!()
+  end
+
+  defp run_step(run, number), do: Repo.get_by!(RunStep, run_id: run.id, number: number)
 
   defp step_statuses(run) do
     RunStep
