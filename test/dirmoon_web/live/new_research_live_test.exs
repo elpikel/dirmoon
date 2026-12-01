@@ -88,6 +88,20 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert has_element?(view, "#research-language-value[name='run[language_code]'][value=en]")
     assert has_element?(view, "#research-language[value=English]")
     assert has_element?(view, "#research-language-listbox [role=option][data-value=en][aria-selected=true]")
+    assert has_element?(view, "#research-language-hint", "I'll look for searches in English")
+  end
+
+  test "a country is also found by its other names, such as England for the United Kingdom", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    insert(:market_country, country_code: "GB", name: "United Kingdom")
+    plain = insert(:market_country, country_code: "T-plain")
+    insert(:market_language, language_code: "en", name: "English")
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    assert has_element?(view, "#research-country-listbox [role=option][data-value=GB][data-also*='England']")
+    assert has_element?(view, "#research-country-listbox [role=option][data-value='#{plain.country_code}']")
+    refute has_element?(view, "#research-country-listbox [role=option][data-value='#{plain.country_code}'][data-also]")
   end
 
   test "the market of the Account's latest run is chosen to start with", %{conn: conn} do
@@ -128,6 +142,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert has_element?(view, "#research-country[value=T-gone]")
     refute has_element?(view, "#research-country-listbox [aria-selected=true]")
     assert has_element?(view, "#research-language[value=x-gone]")
+    assert has_element?(view, "#research-language-hint", "I'll look for searches in the language you pick")
   end
 
   test "a latest run for the whole world makes the whole world the starting choice, with its hint and no city", %{
@@ -163,7 +178,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     assert view |> element("#research-world-hint") |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() =~
              "Whole world. I'll count searches worldwide. Google shows different results in each country, " <>
-               "so I'll look at who is on its first page as seen from the United States."
+               "so I'll look at the first 10 results Google shows people in the United States."
 
     refute has_element?(view, "#research-city")
 
@@ -212,7 +227,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     |> element("#research-form")
     |> render_submit(%{"run" => new_idea_params(market, %{"country_code" => ""})})
 
-    assert has_element?(view, "#research-world-hint", "as seen from #{Markets.first_page_country_code()}.")
+    assert has_element?(view, "#research-world-hint", "Google shows people in #{Markets.first_page_country_code()}.")
     assert has_element?(view, "#research-country-picker[data-invalid]", "can't be the whole world now")
     assert Repo.aggregate(Run, :count) == 0
   end
@@ -251,6 +266,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     assert has_element?(view, "#research-country-value[value='#{chosen.country.country_code}']")
     assert has_element?(view, "#research-language-value[value='#{chosen.language.language_code}']")
+    assert has_element?(view, "#research-language-hint", "I'll look for searches in #{chosen.language.name}")
 
     {:error, {:live_redirect, _redirect}} =
       view
@@ -271,6 +287,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert has_element?(view, "#markets-unavailable", "the Google search data provider (DataForSEO) isn't configured")
     refute has_element?(view, "#research-country")
     refute has_element?(view, "#research-language")
+    refute has_element?(view, "#research-language-hint")
     assert has_element?(view, "#start-research[disabled]")
   end
 

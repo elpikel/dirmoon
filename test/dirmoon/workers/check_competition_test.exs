@@ -670,7 +670,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert Enum.map(received_serp_requests(), & &1.location_code) == [9_990_602]
 
     assert %RunPhrase{status: :rejected, cluster_id: nil, rejection_reason: reason} = Repo.reload!(left_out)
-    assert reason == "Google's first page couldn't be read for this search"
+    assert reason == "I couldn't read the first 10 results Google shows for this search"
     assert %RunPhrase{status: :kept} = Repo.reload!(checked)
     refute Repo.get_by(SerpAssessment, run_id: run.id, keyword_id: left_out.keyword_id)
     refute Repo.get_by(SerpSnapshot, keyword_id: left_out.keyword_id)
@@ -679,7 +679,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
 
     assert %RunStep{
              status: :done,
-             result: "1 of 1 search checked, 1 search left out: Google's first page couldn't be read",
+             result: "1 of 1 search checked, 1 search left out: I couldn't read the first 10 results Google shows for it",
              output: output
            } = step(run, 5)
 
@@ -717,7 +717,8 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert Enum.all?(received_serp_requests(), &(&1.location_code == run.location_code))
 
     assert %RunStep{
-             result: "1 of 1 search checked, 2 searches left out: Google's first page couldn't be read",
+             result:
+               "1 of 1 search checked, 2 searches left out: I couldn't read the first 10 results Google shows for them",
              output: output
            } = step(run, 5)
 
@@ -762,7 +763,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
 
     assert %RunStep{
              status: :done,
-             result: "1 of 1 search checked, 1 search left out: Google's first page couldn't be read",
+             result: "1 of 1 search checked, 1 search left out: I couldn't read the first 10 results Google shows for it",
              output: output
            } = step(run, 5)
 

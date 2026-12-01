@@ -81,9 +81,9 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
 
   test "pages matching no topic are said to match none of this research's topics, and may serve another purpose" do
     assert %{
-             title: "2 pages match none of the topics in this research.",
+             title: "2 pages aren't about anything people look for.",
              meaning:
-               "These pages aren't about any topic I found for this research, and they don't show up on Google for any of the searches I checked. They may still serve another purpose, such as helping visitors already on your site.",
+               "These pages aren't about anything I found people looking for in this research, and they don't show up on Google for any of the searches I checked. They may still serve another purpose, such as helping visitors already on your site.",
              action: "If they should bring visits from Google, make them about something people search for."
            } = advice(:niche_coverage, :pages_answering_no_phrase, :warning, page_count: 2)
   end
@@ -150,26 +150,26 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
           {:page_content, :duplicate_text, :warning, [], %{title: "1 page repeats the text of another page."}},
           {:niche_coverage, :niches_without_page, :problem, [figures: %{niche_count: 1, niches: [%{name: "Hotel"}]}],
            %{
-             title: "1 topic worth going after has no page on your site.",
+             title: "Your site has no page yet for 1 thing worth going after.",
              meaning:
                "People search for it, but no page of yours is about it, so Google has nothing of yours to show for it: “Hotel”.",
              action: "Add a page about it to your site."
            }},
           {:niche_coverage, :niches_with_page, :good, [figures: %{niche_count: 1}],
            %{
-             title: "1 topic worth going after already has a page.",
+             title: "Your site already has a page for 1 thing worth going after.",
              meaning: "Your site has a page about it, so Google has something of yours to show when people search for it."
            }},
           {:niche_coverage, :pages_answering_no_phrase, :warning, [],
            %{
-             title: "1 page matches none of the topics in this research.",
+             title: "1 page isn't about anything people look for.",
              meaning:
-               "This page isn't about any topic I found for this research, and it doesn't show up on Google for any of the searches I checked. It may still serve another purpose, such as helping visitors already on your site.",
+               "This page isn't about anything I found people looking for in this research, and it doesn't show up on Google for any of the searches I checked. It may still serve another purpose, such as helping visitors already on your site.",
              action: "If it should bring visits from Google, make it about something people search for."
            }},
           {:niche_coverage, :close_to_first_page, :warning, [figures: %{phrase_count: 1}],
            %{
-             title: "1 search has you just past Google's first page.",
+             title: "For 1 search your site is just past Google's first page, the first 10 results it shows.",
              meaning:
                "For this search your site is at position 11 to 20, on Google's second page, where few people look. Improving the page that shows up is the usual way to move up, though nothing guarantees it.",
              action:
@@ -198,7 +198,7 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
   end
 
   test "a figure of an unexpected type is left out of the sentence" do
-    assert %{title: "Some topics worth going after have no page on your site."} =
+    assert %{title: "Your site has no page yet for some things worth going after."} =
              advice(:niche_coverage, :niches_without_page, :problem, figures: %{niche_count: "dużo", niches: "nic"})
 
     assert %{title: "Some images on some pages have no description."} =
@@ -292,10 +292,10 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
     assert %{meaning: "This research runs on test data" <> _rest} =
              advice(:niche_coverage, :niche_matching, :not_checked, figures: %{reason: "not_in_demo_data"})
 
-    assert %{meaning: "The AI service I use to match pages to topics isn't connected here."} =
+    assert %{meaning: "The AI service I use to match pages to what people look for isn't connected here."} =
              advice(:niche_coverage, :niche_matching, :not_checked, figures: %{reason: "not_configured"})
 
-    assert %{meaning: "I tried to match your pages to the topics, but it failed."} =
+    assert %{meaning: "I tried to match your pages to what people look for, but it failed."} =
              advice(:niche_coverage, :niche_matching, :not_checked, figures: %{reason: "failed"})
   end
 
@@ -442,20 +442,20 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
     assert %{title: "Your pages say they are in: pl, en."} =
              advice(:business, :declared_languages, :good, figures: %{languages: ["pl", "en"]})
 
-    assert %{title: "2 searches have you just past Google's first page."} =
+    assert %{title: "For 2 searches your site is just past Google's first page, the first 10 results it shows."} =
              advice(:niche_coverage, :close_to_first_page, :warning, figures: %{phrase_count: 2})
 
-    assert %{title: "1 topic has more than one page: “Hotel”."} =
+    assert %{title: "Your site has more than one page for 1 of the things people look for: “Hotel”."} =
              advice(:niche_coverage, :several_pages_for_one_niche, :warning,
                figures: %{niches: [%{id: 1, name: "Hotel"}]}
              )
 
-    assert %{title: "2 topics have more than one page: “Hotel”, “Spa”."} =
+    assert %{title: "Your site has more than one page for 2 of the things people look for: “Hotel”, “Spa”."} =
              advice(:niche_coverage, :several_pages_for_one_niche, :warning,
                figures: %{niches: [%{id: 1, name: "Hotel"}, %{id: 2, name: "Spa"}]}
              )
 
-    assert %{title: "Some topics have more than one page."} =
+    assert %{title: "Your site has more than one page for some of the things people look for."} =
              advice(:niche_coverage, :several_pages_for_one_niche, :warning, figures: %{niches: "?"})
   end
 

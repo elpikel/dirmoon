@@ -111,7 +111,7 @@ defmodule Dirmoon.LLM.Demo do
     |> Enum.sort_by(fn {niche_index, _phrases} -> niche_index end)
     |> Enum.map(fn {niche_index, [first_phrase | _rest] = niche_phrases} ->
       %{
-        "name" => "#{@marker} Topic: #{first_phrase.phrase}",
+        "name" => "#{@marker} #{first_phrase.phrase}",
         "intent" => Enum.at(@intents, niche_index),
         "reading" => "#{@marker} People search for: #{first_phrase.phrase}",
         "phrase_ids" => Enum.map(niche_phrases, & &1.id)

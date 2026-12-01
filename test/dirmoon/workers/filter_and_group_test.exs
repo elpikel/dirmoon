@@ -67,8 +67,10 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
 
     :ok = perform_job(FilterAndGroup, %{run_id: run.id})
 
-    assert %RunStep{status: :done, result: "2 topics, 2 searches left out", output: output} = step(run, 4)
-    assert output == %{"niches" => 2, "kept" => 2, "rejected" => 2}
+    assert %RunStep{status: :done, result: "Found 2, left out 2 searches", output: output} =
+             step(run, 4)
+
+    assert output == %{"niches" => 2, "kept" => 2, "rejected" => 2, "left_out" => 2}
     assert Repo.get!(RunPhrase, fourth.id).status == :rejected
   end
 
@@ -179,7 +181,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
              } = Repo.get!(RunPhrase, variant.id)
     end
 
-    assert %RunStep{status: :done, result: "1 topic, 2 searches left out"} = step(run, 4)
+    assert %RunStep{status: :done, result: "Found 1", output: %{"rejected" => 2}} = step(run, 4)
   end
 
   test "of two spellings with as many Polish letters one stays and the other is rejected as its variant" do
@@ -392,8 +394,22 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
              "Never use an idiom, a metaphor or a shorthand the description doesn't use, a marketing word, " <>
                ~s{or a label that leaves the thing out (such as "Prices" or "Local offers").}
 
-    assert prompt =~ "When the phrases name a place, the name includes it."
-    assert prompt =~ "When two niches differ only by a place or by one detail, their names show that difference."
+    assert prompt =~ "When a niche is about a named place, the name includes it."
+    assert prompt =~ "The business works in the city of Gdańsk, in Poland."
+
+    assert prompt =~
+             "When two niches differ by a place, or by a detail that earned a niche of its own, their names show that difference: " <>
+               "the general niche gets the plain name of the thing, and only the niche about a named place adds the place."
+
+    assert prompt =~ "A name never says what it lacks and never carries a note in brackets."
+
+    assert prompt =~
+             "Never call what you make a topic, group, theme, segment, category or cluster, " <>
+               "and never say you sorted or grouped anything; use such a word only when it is the thing " <>
+               "the customers themselves search for (say, people looking for blog topics)."
+
+    assert prompt =~ ~s("Leeds" and "Nearby" → "Wedding cakes in Leeds" and "Wedding cakes to order")
+    refute prompt =~ "no city named"
 
     assert prompt =~
              "Write the name in sentence case, without a full stop at the end, as short as it can be while it still names the thing."
@@ -401,9 +417,95 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     assert prompt =~ ~s("Big-day bakes" → "Wedding cakes to order")
     assert prompt =~ ~s("Prices" → "Wedding cake prices in Leeds")
     refute prompt =~ "bike"
-    assert prompt =~ "Drop the phrases that are not about this business and give a short reason for each."
     assert prompt =~ "Every phrase goes into one niche or into the rejected ones."
     assert prompt =~ "Point to phrases only by the ids from the list."
+  end
+
+  test "the prompt asks for few, broad topics, with details kept with the general searches and the volumes used" do
+    run = insert(:run, description: "Palarnia kawy z subskrypcją", steps: build_run_steps())
+    kept = phrase_in_run(run, "kawa ziarnista", 300)
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:llm_request, request})
+      answer(%{"niches" => [niche_answer("Coffee beans", [kept.id])], "rejected" => []})
+    end)
+
+    :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert_received {:llm_request, %{prompt: prompt, system: system}}
+    assert system =~ "group the rest into as few niches as they need"
+    assert prompt =~ "Make as few niches as the phrases need."
+    assert prompt =~ "A niche is one thing customers want that the business could answer with one page."
+    assert prompt =~ "Each phrase's monthly volume is in brackets: use it"
+
+    assert prompt =~
+             "A phrase that differs from the general phrases for a thing only by a detail goes into the same niche as them: " <>
+               "an amount or size, a price word (cheap, affordable), a ranking word (best, top), " <>
+               "a use (for a birthday, as a gift) or a quality word (handmade, luxury)."
+
+    assert prompt =~
+             "A detail gets a niche of its own only when its phrases together are typed about a quarter as often as the whole niche or more."
+
+    assert prompt =~ "A phrase that names the country or the whole area the business serves counts as naming no place."
+
+    assert prompt =~
+             "Never make a niche for one or two rarely typed phrases, not even for a named place: put them in the closest niche."
+
+    assert prompt =~
+             "A separate niche is for a different thing wanted: a different product or service, " <>
+               "buying rather than learning how to do it, or a named place whose phrases are typed often enough by the rule above."
+
+    assert prompt =~ "The business serves Poland."
+
+    assert prompt =~
+             ~s("wedding cake", "cheap wedding cake", "3 tier wedding cake" and "wedding cake for 50 guests" are one niche)
+
+    refute prompt =~ ~r/coffee|kawa ziarnista \(/i
+  end
+
+  test "the prompt drops only searches the business can't answer, never over a detail, with a handful of shared reasons" do
+    run = insert(:run, steps: build_run_steps())
+    kept = phrase_in_run(run, "kawa ziarnista", 300)
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:llm_request, request})
+      answer(%{"niches" => [niche_answer("Coffee beans", [kept.id])], "rejected" => []})
+    end)
+
+    :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert_received {:llm_request, %{prompt: prompt}}
+
+    assert prompt =~
+             "Drop a phrase only when it asks for a different product or service than the business offers, " <>
+               "names another business, or names another country or city than the one the business serves."
+
+    assert prompt =~
+             "Never drop a phrase over a size, an amount, how often, a delivery day or a price, " <>
+               "even when the description names a different one: it goes into the niche for that thing."
+
+    assert prompt =~
+             "Use the same reason sentence for every phrase dropped for the same cause, and keep to a handful of different reasons."
+
+    assert prompt =~ ~s(every phrase naming another bakery gets "Looks for another bakery by name")
+  end
+
+  test "the prompt of a whole-world run says the business serves the whole world" do
+    run = insert(:whole_world_run, steps: build_run_steps())
+    kept = run_phrase_without_volume(run, "coffee beans")
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:llm_request, request})
+      answer(%{"niches" => [niche_answer("Coffee beans", [kept.id])], "rejected" => []})
+    end)
+
+    :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert_received {:llm_request, %{prompt: prompt}}
+    assert prompt =~ "The business serves the whole world, no single country."
   end
 
   test "the prompt of an existing site names its domain" do
@@ -537,7 +639,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
 
     assert cluster_ids(run) == %{kept.id => niche_id}
     assert %RunPhrase{status: :rejected, rejection_reason: "inna branża"} = Repo.get!(RunPhrase, dropped.id)
-    assert %RunStep{status: :done, result: "1 topic, 1 search left out"} = step(run, 4)
+    assert %RunStep{status: :done, result: "Found 1, left out 1 search"} = step(run, 4)
     assert [%ApiRequest{service: "llm", operation: "filter_and_group"}] = Repo.all(ApiRequest)
   end
 
@@ -554,7 +656,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
       answer(%{"niches" => [niche_answer("Hotel dla psa", [kept.id])], "rejected" => []})
     end)
 
-    assert {:error, "I couldn't sort the searches into topics this time. Resume and I'll try again."} =
+    assert {:error, "I couldn't put the searches together this time. Resume and I'll try again."} =
              perform_job(FilterAndGroup, %{run_id: run.id}, attempt: 1)
 
     assert Repo.all(ApiRequest) == []
@@ -574,13 +676,13 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     expect(Dirmoon.LLMMock, :structured, 0, fn _request -> answer(%{}) end)
 
     assert {:cancel,
-            "None of the searches I found could be counted, so there is nothing to sort into topics. Resuming won't change that: start a new research and describe the business in other words."} =
+            "None of the searches I found could be counted, so there is nothing to put together. Resuming won't change that: start a new research and describe the business in other words."} =
              perform_job(FilterAndGroup, %{run_id: run.id}, attempt: 3)
 
     assert %RunStep{
              status: :failed,
              error:
-               "None of the searches I found could be counted, so there is nothing to sort into topics. Resuming won't change that: start a new research and describe the business in other words."
+               "None of the searches I found could be counted, so there is nothing to put together. Resuming won't change that: start a new research and describe the business in other words."
            } = step(run, 4)
 
     assert %Run{status: :failed} = Repo.get!(Run, run.id)
@@ -680,7 +782,7 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
              } = Repo.get!(RunPhrase, variant.id)
     end
 
-    assert %RunStep{result: "1 topic, 3 searches left out", output: %{"rejected" => 3}} = step(run, 4)
+    assert %RunStep{result: "Found 1", output: %{"rejected" => 3, "left_out" => 0}} = step(run, 4)
   end
 
   test "of close variants the one with fewest short words, then without a repeated word, stays" do

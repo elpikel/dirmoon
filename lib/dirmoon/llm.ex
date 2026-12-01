@@ -19,7 +19,15 @@ defmodule Dirmoon.LLM do
 
   @callback structured(request()) :: {:ok, map(), Decimal.t()} | {:error, term()}
 
-  @tasks [:seeds, :filter_and_group, :label_serp, :brief, :competitor_prices, :match_pages, :describe_site]
+  @tasks [
+    :seeds,
+    :filter_and_group,
+    :label_serp,
+    :brief,
+    :competitor_prices,
+    :match_pages,
+    :describe_site
+  ]
 
   @doc "Sends the request to the configured adapter."
   @spec structured(request()) :: {:ok, map(), Decimal.t()} | {:error, term()}

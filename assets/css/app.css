@@ -172,3 +172,9 @@
   from { transform: translateX(-100%); }
   to { transform: translateX(300%); }
 }
+
+/* The landing page's nav card stays at the top, so a section reached by its
+   link stops below the card, not under it. */
+:root:has([data-layout="landing"]) {
+  scroll-padding-top: 6rem;
+}

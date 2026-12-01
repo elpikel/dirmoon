@@ -22,7 +22,12 @@ defmodule Dirmoon.Workers.RecommendNichesTest do
 
     assert :ok = perform_job(RecommendNiches, %{run_id: run.id})
 
-    assert %RunStep{status: :done, result: "3 topics: 1 to go for, 1 harder, 1 to skip", output: output} = step(run, 7)
+    assert %RunStep{
+             status: :done,
+             result: "1 to go for, 1 harder, 1 to skip",
+             output: output
+           } =
+             step(run, 7)
 
     assert output == %{
              "niches" => 3,
@@ -42,7 +47,7 @@ defmodule Dirmoon.Workers.RecommendNichesTest do
 
     :ok = perform_job(RecommendNiches, %{run_id: run.id})
 
-    assert %RunStep{result: "1 topic: 0 to go for, 1 harder, 0 to skip"} = step(run, 7)
+    assert %RunStep{result: "0 to go for, 1 harder, 0 to skip"} = step(run, 7)
   end
 
   test "a run judged on its city counts with the city's skip cut-off" do
@@ -72,7 +77,7 @@ defmodule Dirmoon.Workers.RecommendNichesTest do
     :ok = perform_job(RecommendNiches, %{run_id: run.id})
 
     assert %RunStep{
-             result: "1 topic: 0 to go for, 0 harder, 1 to skip",
+             result: "0 to go for, 0 harder, 1 to skip",
              output: %{"niches" => 1, "go" => 0, "harder" => 0, "skip" => 1}
            } = step(run, 7)
   end
@@ -110,9 +115,9 @@ defmodule Dirmoon.Workers.RecommendNichesTest do
     run = insert(:run, steps: build_run_steps(done_through(6)))
     insert(:niche, run: run, status: :rejected)
 
-    assert {:cancel, "No topics to choose from"} = perform_job(RecommendNiches, %{run_id: run.id}, attempt: 3)
+    assert {:cancel, "No Niche left to judge"} = perform_job(RecommendNiches, %{run_id: run.id}, attempt: 3)
 
-    assert %RunStep{status: :failed, error: "No topics to choose from"} = step(run, 7)
+    assert %RunStep{status: :failed, error: "No Niche left to judge"} = step(run, 7)
     assert %Run{status: :failed} = Repo.reload!(run)
   end
 

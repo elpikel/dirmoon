@@ -1,6 +1,8 @@
 defmodule DirmoonWeb.ResultsAnswerTest do
   use ExUnit.Case, async: true
 
+  alias Dirmoon.Format
+  alias Dirmoon.Niches.ClickValue
   alias Dirmoon.Research.Run
   alias DirmoonWeb.ResultsAnswer
 
@@ -27,16 +29,19 @@ defmodule DirmoonWeb.ResultsAnswerTest do
              rest: "Almost nobody searches for this."
            }
 
-    assert ResultsAnswer.headline_parts(answer(%{band: :no_niches})) == %{good_news: nil, rest: "No topic left."}
+    assert ResultsAnswer.headline_parts(answer(%{band: :no_niches})) == %{
+             good_news: nil,
+             rest: "Nothing is left to choose from."
+           }
   end
 
   test "a run with no Niche on offer is answered with no topic left" do
-    assert ResultsAnswer.headline(answer(%{band: :no_niches})) == "No topic left."
+    assert ResultsAnswer.headline(answer(%{band: :no_niches})) == "Nothing is left to choose from."
   end
 
   test "a run without a Niche on offer gets the line pointing to the other views" do
     assert ResultsAnswer.no_niches_note(answer(%{band: :no_niches, niches: 0})) ==
-             "There is no topic left. Every search I found, and why I left some out, is in the other views."
+             "Nothing is left to choose from. Every search I found, and why I left some out, is in the other views."
   end
 
   test "a run with a Niche on offer gets no line about the other views" do
@@ -51,28 +56,36 @@ defmodule DirmoonWeb.ResultsAnswerTest do
         niches: 4,
         checked: 3,
         weak: 2,
-        top_phrase: %{phrase: "czarter jachtu testowy", volume: 480, cpc: Decimal.new("1.3"), currency: "USD"}
+        top_phrase: %{
+          phrase: "czarter jachtu testowy",
+          volume: 480,
+          cpc: ClickValue.cut_offs().little_from,
+          currency: "USD"
+        }
       })
 
     assert ResultsAnswer.facts(answer, run()) == [
              %{
                id: :demand,
                question: "Does anyone search for it?",
-               value: "2,150 times a month",
-               note: "in Poland · 23 different searches in 4 topics. Near-identical searches are counted once."
+               value: "Yes, but not many: 2,150 times a month",
+               note:
+                 "in Poland · Added up from 23 different searches about your idea. Near-identical searches are counted once."
              },
              %{
                id: :value,
                question: "Is a visitor worth money?",
-               value: "$1.30 a click",
-               note: "Ad click price of “czarter jachtu testowy”, the most typed search."
+               value: "A little: businesses pay #{Format.money(ClickValue.cut_offs().little_from, "USD")} for one click",
+               note:
+                 "What businesses pay Google for one visitor from “czarter jachtu testowy”, the most typed search. " <>
+                   "The more they pay, the more a customer is worth to them."
              },
              %{
                id: :first_page,
-               question: "Can you get onto Google's first page?",
-               value: "On 2 of 3 topics",
+               question: "Can you get onto Google's first page, the first 10 results it shows?",
+               value: "Yes, for 2 of the 3",
                note:
-                 "Topics whose first page is mostly guides, blogs, forums and business directories, " <>
+                 "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
                    "which a business's page usually beats."
              }
            ]
@@ -81,20 +94,20 @@ defmodule DirmoonWeb.ResultsAnswerTest do
   test "the first-page fact's note names the rule it counts when the one checked topic's first page isn't weak" do
     [_demand, _value, first_page] = ResultsAnswer.facts(answer(%{checked: 1, weak: 0}), run())
 
-    assert first_page.value == "Not on the one topic I checked"
+    assert first_page.value == "Not easily: the one I checked is hard"
 
     assert first_page.note ==
-             "Topics whose first page is mostly guides, blogs, forums and business directories, " <>
+             "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
                "which a business's page usually beats."
   end
 
   test "the first-page fact's note names the rule it counts when no checked topic's first page is weak" do
     [_demand, _value, first_page] = ResultsAnswer.facts(answer(%{checked: 3, weak: 0}), run())
 
-    assert first_page.value == "On 0 of 3 topics"
+    assert first_page.value == "Not easily: none of the 3 is easy"
 
     assert first_page.note ==
-             "Topics whose first page is mostly guides, blogs, forums and business directories, " <>
+             "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
                "which a business's page usually beats."
   end
 
@@ -102,18 +115,21 @@ defmodule DirmoonWeb.ResultsAnswerTest do
     [demand, _value, first_page] =
       ResultsAnswer.facts(answer(%{demand: 1, phrases: 1, niches: 1, checked: 1, weak: 0}), run())
 
-    assert demand.value == "1 time a month"
-    assert demand.note == "in Poland · 1 different search in 1 topic. Near-identical searches are counted once."
-    assert first_page.value == "Not on the one topic I checked"
+    assert demand.value == "Yes, but not many: 1 time a month"
+
+    assert demand.note ==
+             "in Poland · Added up from 1 search about your idea. Near-identical searches are counted once."
+
+    assert first_page.value == "Not easily: the one I checked is hard"
   end
 
   test "the first-page fact says when the one checked topic's first page is weak" do
     [_demand, _value, first_page] = ResultsAnswer.facts(answer(%{checked: 1, weak: 1}), run())
 
-    assert first_page.value == "On the one topic I checked"
+    assert first_page.value == "Yes, for the one I checked"
 
     assert first_page.note ==
-             "Topics whose first page is mostly guides, blogs, forums and business directories, " <>
+             "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
                "which a business's page usually beats."
   end
 
@@ -121,14 +137,19 @@ defmodule DirmoonWeb.ResultsAnswerTest do
     top_phrase = %{phrase: "czarter testowy", volume: 90, cpc: Decimal.new("2.5"), currency: "EUR"}
     [_demand, value, _first_page] = ResultsAnswer.facts(answer(%{top_phrase: top_phrase}), run())
 
-    assert value.value == "2.50 EUR a click"
+    assert value.value == "Businesses pay 2.50 EUR for one click"
   end
 
   test "the value fact names the top search nobody pays for ads on when it has no ad click price" do
     top_phrase = %{phrase: "czarter testowy", volume: 90, cpc: nil, currency: nil}
     [_demand, value, _first_page] = ResultsAnswer.facts(answer(%{top_phrase: top_phrase}), run())
 
-    assert %{value: "No ads", note: "Nobody pays Google for ads on “czarter testowy”, the most typed search."} = value
+    assert %{
+             value: "No sign of it: nobody pays Google for ads on this",
+             note:
+               "Businesses don't pay Google for ads on “czarter testowy”, the most typed search, " <>
+                 "so a visitor from it isn't worth money to them yet."
+           } = value
   end
 
   test "the value fact says no kept search is typed often enough to measure when there is no top search" do
@@ -143,13 +164,13 @@ defmodule DirmoonWeb.ResultsAnswerTest do
   test "the first-page fact says when no topic's first page was checked" do
     [_demand, _value, first_page] = ResultsAnswer.facts(answer(%{checked: 0, weak: 0}), run())
 
-    assert %{value: "Not checked", note: "I didn't check Google's first page for any topic."} = first_page
+    assert %{value: "I didn't check", note: "I didn't check Google's first page for any of them."} = first_page
   end
 
   test "the demand fact names the city a run is judged on" do
     [demand, _value, _first_page] = ResultsAnswer.facts(answer(%{place: :city, demand: 2_150}), run())
 
-    assert demand.value == "2,150 times a month"
+    assert demand.value == "Yes, but not many: 2,150 times a month"
     assert demand.note =~ ~r/^in Płock · /
   end
 
@@ -176,9 +197,39 @@ defmodule DirmoonWeb.ResultsAnswerTest do
     assert demand == %{
              id: :demand,
              question: "Does anyone search for it?",
-             value: "Too few to measure",
+             value: "Almost nobody: too few to measure",
              note: "in the United States · Google can't measure even one search a month about your idea."
            }
+  end
+
+  test "the value fact answers in words by the band of the click price, the price as the evidence" do
+    %{little_from: little_from, worth_from: worth_from} = ClickValue.cut_offs()
+    hardly = Decimal.sub(little_from, Decimal.new("0.01"))
+
+    for {cpc, value} <- [
+          {worth_from, "Yes: businesses pay #{Format.money(worth_from, "USD")} for one click"},
+          {little_from, "A little: businesses pay #{Format.money(little_from, "USD")} for one click"},
+          {hardly, "Hardly: businesses pay only #{Format.money(hardly, "USD")} for one click"}
+        ] do
+      top_phrase = %{phrase: "fraza testowa", volume: 200, cpc: cpc, currency: "USD"}
+      [_demand, fact, _first_page] = ResultsAnswer.facts(answer(%{top_phrase: top_phrase}), run())
+
+      assert fact.value == value
+    end
+  end
+
+  test "the demand fact answers in the headline's words: many, not many or almost nobody" do
+    for {band, answer_words} <- [many: "Yes: ", some: "Yes, but not many: ", none: "Almost nobody: "] do
+      [demand, _value, _first_page] = ResultsAnswer.facts(answer(%{band: band, demand: 437}), run())
+
+      assert demand.value == "#{answer_words}437 times a month"
+    end
+  end
+
+  test "the first-page fact says yes for all when every checked one is easy" do
+    [_demand, _value, first_page] = ResultsAnswer.facts(answer(%{checked: 3, weak: 3}), run())
+
+    assert first_page.value == "Yes, for all 3"
   end
 
   defp run, do: %Run{city: "Płock", country_name: "Poland"}

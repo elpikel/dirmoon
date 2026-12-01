@@ -33,8 +33,8 @@ defmodule DirmoonWeb.PageComparison do
     no_scan: "I haven't read your site, so I have no page of yours to compare.",
     scanning: "I'm still reading your site.",
     failed: "I couldn't read your site, so I have no page of yours to compare.",
-    not_matched: "I haven't matched your pages to the topics yet.",
-    no_page: "You have no page for this topic yet."
+    not_matched: "I haven't matched your pages to what people look for yet.",
+    no_page: "You have no page about this yet."
   }
 
   @legend [
@@ -257,7 +257,7 @@ defmodule DirmoonWeb.PageComparison do
   defp linking_sites_of(nil), do: nil
 
   defp page_note(1), do: nil
-  defp page_note(count), do: "1 of #{count} pages about this topic"
+  defp page_note(count), do: "1 of #{count} pages about this"
 
   defp competitor_row(%CompetitorPage{} = page) do
     address = page.read_url || page.url

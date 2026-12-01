@@ -32,7 +32,6 @@ defmodule DirmoonWeb.Results.AnswerView do
 
   @time_forms %{one: "time", other: "times"}
   @phrase_forms %{one: "search", other: "searches"}
-  @niche_forms %{one: "topic", other: "topics"}
   @problem_forms %{one: "problem", other: "problems"}
 
   attr :answer, :map, required: true, doc: "`Dirmoon.Niches.answer/2`"
@@ -231,7 +230,9 @@ defmodule DirmoonWeb.Results.AnswerView do
 
     ~H"""
     <section id="runners-up" class="flex flex-col gap-3">
-      <h2 class="m-0 text-[22px] font-bold tracking-[-0.01em]">Other topics worth going after</h2>
+      <h2 class="m-0 text-[22px] font-bold tracking-[-0.01em]">
+        Also worth going after
+      </h2>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-3">
         <.runner_up :for={summary <- @cards} run={@run} summary={summary} />
       </div>
@@ -241,7 +242,7 @@ defmodule DirmoonWeb.Results.AnswerView do
         patch={@all_niches_path}
         class="inline-flex min-h-target-min items-center self-start text-sm font-medium text-on-app underline underline-offset-2"
       >
-        See {@more} more {Format.plural(@more, niche_forms())}
+        See {@more} more
       </.link>
     </section>
     """
@@ -340,7 +341,7 @@ defmodule DirmoonWeb.Results.AnswerView do
         patch={Paths.niche(@run, @summary.niche.id)}
         class="mt-auto inline-flex min-h-target-min items-center self-start text-sm font-medium text-on-app underline underline-offset-2"
       >
-        Open this topic
+        See the details
       </.link>
     </article>
     """
@@ -356,6 +357,5 @@ defmodule DirmoonWeb.Results.AnswerView do
   defp typed_count(count), do: "#{Format.integer(count)} #{Format.plural(count, @time_forms)}"
 
   defp phrase_forms, do: @phrase_forms
-  defp niche_forms, do: @niche_forms
   defp problem_forms, do: @problem_forms
 end

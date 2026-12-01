@@ -22,7 +22,7 @@ defmodule DirmoonWeb.ResultsLiveCapsOfOneTest do
     assert has_element?(
              view,
              "#flash-error",
-             "This research's 1 competitor price check is used, so I can't check another topic"
+             "This research's 1 competitor price check is used, so I can't check another one"
            )
   end
 

@@ -25,14 +25,15 @@ defmodule Dirmoon.Research.StatusLine do
     {:running, :volumes} =>
       "I'm checking how many times a month people type each search and what businesses pay Google for one ad click.",
     {:running, :filter_and_group} =>
-      "I'm leaving out searches that aren't about the business and sorting the rest into topics.",
+      "I'm leaving out searches that aren't about the business and putting the rest together by what people look for.",
     {:running, :competition} =>
-      "I'm checking who is on Google's first page for the searches people type most. When I'm done, you'll see the answer and which topic is your best chance.",
+      "I'm checking who is in the first 10 results Google shows for the searches people type most. When I'm done, you'll see the answer and your best chance.",
     {:running, :current_positions} => "I'm checking which searches the site already shows up for on Google.",
-    {:running, :recommendations} => "I'm sorting the topics into ones to go for, harder ones and ones to skip.",
+    {:running, :recommendations} =>
+      "For everything people look for, I'm checking two things: do enough people search for it, and can you get into the first 10 results Google shows.",
     :competition_progress =>
-      "I'm checking who is on Google's first page for the searches people type most (%{checked} of %{total}). " <>
-        "When I'm done, you'll see the answer and which topic is your best chance.",
+      "I'm checking who is in the first 10 results Google shows for the searches people type most (%{checked} of %{total}). " <>
+        "When I'm done, you'll see the answer and your best chance.",
     :running => "I'm working on the research.",
     :awaiting_choice => "The answer is ready. Open the results.",
     :stopped => "I stopped the research at step %{step}. You can resume it.",
@@ -52,12 +53,13 @@ defmodule Dirmoon.Research.StatusLine do
   end
 
   @doc """
-  The shown Step (`Dirmoon.Research.Steps.shown/0`) the run is at: one at
+  The shown Step (`Dirmoon.Research.Steps.shown_for/1` of its Mode) the run is at: one at
   work or queued, else a failed one, else the first that isn't done or
   skipped; `nil` when there is none. A stored Step 8 is never the current one.
   """
-  def current_step(%Run{steps: steps}) when is_list(steps) do
-    shown = Enum.filter(steps, &Steps.shown?(&1.number))
+  def current_step(%Run{steps: steps, mode: run_mode}) when is_list(steps) do
+    shown_numbers = run_mode |> Steps.shown_for() |> Enum.map(& &1.number)
+    shown = Enum.filter(steps, &(&1.number in shown_numbers))
 
     Enum.find(shown, &RunStep.in_progress?/1) ||
       Enum.find(shown, &(&1.status == :failed)) ||
@@ -78,11 +80,15 @@ defmodule Dirmoon.Research.StatusLine do
   end
 
   defp sentence_key(%Run{status: :running}, nil), do: {:running, %{}}
-  defp sentence_key(%Run{status: :stopped}, %RunStep{number: number}), do: {:stopped, %{step: number}}
+
+  defp sentence_key(%Run{status: :stopped} = run, %RunStep{number: number}),
+    do: {:stopped, %{step: Steps.displayed_number(number, run.mode)}}
+
   defp sentence_key(%Run{status: :stopped}, nil), do: {:stopped_after_last_step, %{}}
 
-  defp sentence_key(%Run{status: :failed}, %RunStep{status: :failed, number: number, error: error}) do
-    if PlainFailure.resume_helps?(error), do: {:failed, %{step: number}}, else: {:failed_for_good, %{step: number}}
+  defp sentence_key(%Run{status: :failed} = run, %RunStep{status: :failed, number: number, error: error}) do
+    step = Steps.displayed_number(number, run.mode)
+    if PlainFailure.resume_helps?(error), do: {:failed, %{step: step}}, else: {:failed_for_good, %{step: step}}
   end
 
   defp sentence_key(%Run{status: :failed}, _not_failed_step), do: {:failed_without_step, %{}}

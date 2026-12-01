@@ -198,7 +198,7 @@ defmodule Dirmoon.Competition do
 
   def checked_line(checked, kept, rejected) when is_integer(rejected) and rejected > 0 do
     "#{checked_line(checked, kept)}, #{rejected} #{Format.plural(rejected, @rejected_forms)}: " <>
-      "Google's first page couldn't be read"
+      "I couldn't read the first 10 results Google shows for #{Format.plural(rejected, %{one: "it", other: "them"})}"
   end
 
   @doc """

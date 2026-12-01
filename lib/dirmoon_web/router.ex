@@ -78,6 +78,17 @@ defmodule DirmoonWeb.Router do
     get "/emails/stop/:token", WelcomeEmailsController, :show
   end
 
+  pipeline :static_html do
+    plug :put_secure_browser_headers
+  end
+
+  scope "/", DirmoonWeb do
+    pipe_through :static_html
+
+    get "/sample-report", SampleReportController, :show
+    get "/sample-report/:page", SampleReportController, :show
+  end
+
   # The Plausible proxy: no pipeline, since the script posts events without a CSRF token.
   scope "/", DirmoonWeb do
     get "/js/stats.js", AnalyticsController, :script

@@ -22,6 +22,7 @@ defmodule Dirmoon.Phrases.Countable do
   @documented_refused_symbols String.graphemes(",!@%^()={};~`<>?\\|")
   @trademark_symbols ~w(™ ® © ℠ ℗)
   @refused_reason "Google couldn't count this search because of a symbol in it"
+  @reason_beginning "Google can't count searches "
 
   @doc """
   `:ok` when Google Ads can count searches for `text`, else
@@ -36,18 +37,22 @@ defmodule Dirmoon.Phrases.Countable do
   def check(text) when is_binary(text) do
     cond do
       symbol = first_refused_symbol(text) ->
-        {:error, "Google can't count searches with a symbol like #{symbol}"}
+        {:error, "#{@reason_beginning}with a symbol like #{symbol}"}
 
       word_count(text) > @max_words ->
-        {:error, "Google can't count searches longer than #{@max_words} words"}
+        {:error, "#{@reason_beginning}longer than #{@max_words} words"}
 
       String.length(text) > @max_characters ->
-        {:error, "Google can't count searches longer than #{@max_characters} characters"}
+        {:error, "#{@reason_beginning}longer than #{@max_characters} characters"}
 
       true ->
         :ok
     end
   end
+
+  @doc "Whether a stored rejection reason is one this module gives (`check/1` or `refused_reason/0`)."
+  def reason?(reason) when is_binary(reason),
+    do: String.starts_with?(reason, @reason_beginning) or reason == @refused_reason
 
   @doc "Whether Google Ads can count searches for `text` (`check/1` is `:ok`)."
   def countable?(text) when is_binary(text), do: check(text) == :ok

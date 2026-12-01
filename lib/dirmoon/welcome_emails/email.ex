@@ -50,7 +50,7 @@ defmodule Dirmoon.WelcomeEmails.Email do
           items: [
             "Sign in with your email.",
             "Describe your idea in one sentence and pick a country, or the whole world.",
-            "dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Then it tells you which topics to go for, which are harder to get onto Google's first page, and which to skip."
+            "dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page, the first 10 results it shows. Then it tells you what to go for, what is harder to get onto Google's first page, and what to skip."
           ]
         },
         %{type: :button, label: "Open dirmoon"}
@@ -84,7 +84,7 @@ defmodule Dirmoon.WelcomeEmails.Email do
                 "dirmoon shows what businesses pay Google for one ad click. A high price means others already earn from these customers."
             },
             %{
-              question: "Can you get onto Google's first page?",
+              question: "Can you get onto Google's first page, the first 10 results it shows?",
               answer:
                 "dirmoon lists who is there now. Blogs, forums and directories are easy to pass. Businesses like yours and big portals are hard."
             },

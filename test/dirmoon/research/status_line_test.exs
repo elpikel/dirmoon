@@ -30,7 +30,7 @@ defmodule Dirmoon.Research.StatusLineTest do
     run = build(:run, status: :running, steps: build_run_steps(done_through(3, %{4 => :running})))
 
     assert StatusLine.sentence(run) ==
-             "I'm leaving out searches that aren't about the business and sorting the rest into topics."
+             "I'm leaving out searches that aren't about the business and putting the rest together by what people look for."
   end
 
   test "a run working on Step 5 says it checks who answers the best phrases and what comes when it is done" do
@@ -39,7 +39,7 @@ defmodule Dirmoon.Research.StatusLineTest do
     refute StatusLine.sentence(run) =~ ~r/step \d/i
 
     assert StatusLine.sentence(run) ==
-             "I'm checking who is on Google's first page for the searches people type most. When I'm done, you'll see the answer and which topic is your best chance."
+             "I'm checking who is in the first 10 results Google shows for the searches people type most. When I'm done, you'll see the answer and your best chance."
   end
 
   test "a run working on Step 5 with stored progress says how many phrases it has checked" do
@@ -51,7 +51,7 @@ defmodule Dirmoon.Research.StatusLineTest do
     refute StatusLine.sentence(run) =~ ~r/step \d/i
 
     assert StatusLine.sentence(run) ==
-             "I'm checking who is on Google's first page for the searches people type most (7 of 30). When I'm done, you'll see the answer and which topic is your best chance."
+             "I'm checking who is in the first 10 results Google shows for the searches people type most (7 of 30). When I'm done, you'll see the answer and your best chance."
   end
 
   test "stored progress of another Step doesn't change the sentence" do
@@ -65,17 +65,17 @@ defmodule Dirmoon.Research.StatusLineTest do
   end
 
   test "a run working on Step 6 says it checks where the site is already visible" do
-    run = build(:run, status: :running, steps: build_run_steps(done_through(5, %{6 => :running})))
+    run = build(:run, status: :running, mode: :existing_site, steps: build_run_steps(done_through(5, %{6 => :running})))
 
     assert StatusLine.sentence(run) ==
              "I'm checking which searches the site already shows up for on Google."
   end
 
-  test "a run working on Step 7 says it sorts the topics" do
+  test "a run working on Step 7 says it decides for each topic" do
     run = build(:run, status: :running, steps: build_run_steps(done_through(6, %{7 => :running})))
 
     assert StatusLine.sentence(run) ==
-             "I'm sorting the topics into ones to go for, harder ones and ones to skip."
+             "For everything people look for, I'm checking two things: do enough people search for it, and can you get into the first 10 results Google shows."
   end
 
   test "a stored run working on Step 8, running or queued, only says it works on the research" do
@@ -177,6 +177,25 @@ defmodule Dirmoon.Research.StatusLineTest do
     run = build(:run, status: :failed, steps: build_run_steps(done_through(7)))
 
     assert StatusLine.sentence(run) == "The research failed."
+  end
+
+  test "a new idea run names a failed or stopped Step by its place among the Steps it shows" do
+    failed =
+      build(:run,
+        status: :failed,
+        steps: Enum.map(build_run_steps(done_through(5, %{6 => :skipped, 7 => :failed})), &put_error(&1, 7, nil))
+      )
+
+    stopped = build(:run, status: :stopped, steps: build_run_steps(done_through(5, %{6 => :skipped})))
+
+    assert StatusLine.sentence(failed) == "Step 6 didn't finish. You can resume it."
+    assert StatusLine.sentence(stopped) == "I stopped the research at step 6. You can resume it."
+  end
+
+  test "an existing site run keeps its own numbering" do
+    run = build(:run, status: :failed, mode: :existing_site, steps: build_run_steps(done_through(6, %{7 => :failed})))
+
+    assert StatusLine.sentence(run) == "Step 7 didn't finish. You can resume it."
   end
 
   defp done_through(last_number, overrides \\ %{}) do

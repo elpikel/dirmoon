@@ -1,6 +1,8 @@
 defmodule DirmoonWeb.Controllers.Page.HomeTest do
   use DirmoonWeb.ConnCase, async: true
 
+  doctest DirmoonWeb.PageHTML, only: [analytics_event: 2, analytics_event_name: 1]
+
   @free_promise ~r/\b(free|trials?|no card|no credit card|without a card|credits?)\b/i
 
   test "a signed-out visitor sees the landing page on the dotted page with the nav card", %{conn: conn} do
@@ -110,8 +112,53 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
       assert "plausible-event-name=Sign+Up" in form_classes
       assert "plausible-event-form=#{form}" in form_classes
     end
+  end
 
-    assert document |> LazyHTML.query("[class*='plausible-event-name=Pricing']") |> Enum.count() == 0
+  test "signing in and going to pricing from the top bar are counted as named events with where they were clicked",
+       %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    classes = fn selector ->
+      document |> LazyHTML.query(selector) |> LazyHTML.attribute("class") |> hd() |> String.split()
+    end
+
+    assert "plausible-event-name=Sign+In" in classes.("#sign-in-link")
+    assert "plausible-event-place=nav" in classes.("#sign-in-link")
+    assert "plausible-event-name=Pricing" in classes.("#pricing-link")
+    assert "plausible-event-place=nav" in classes.("#pricing-link")
+  end
+
+  test "each landing section is marked once, under its own name, for the scroll event", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+    sections = document |> LazyHTML.query("[data-track-section]") |> LazyHTML.attribute("data-track-section")
+
+    assert sections == [
+             "hero",
+             "journey-launch",
+             "journey-demand",
+             "journey-click-price",
+             "journey-competition",
+             "journey-competitor-prices",
+             "journey-arrival",
+             "pricing",
+             "closing"
+           ]
+  end
+
+  test "the scroll event's name comes from the same place as the other event names", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    assert document |> LazyHTML.query("[data-scroll-event]") |> LazyHTML.attribute("data-scroll-event") ==
+             [DirmoonWeb.PageHTML.analytics_event_name(:scroll)]
+  end
+
+  test "the app's pages carry no analytics events and no tracked sections", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    html = conn |> get(~p"/app/runs") |> html_response(200)
+
+    refute html =~ "plausible-event"
+    refute html =~ "data-track-section"
+    refute html =~ "data-scroll-event"
   end
 
   test "the page names its one address and may be listed by search engines", %{conn: conn} do
@@ -249,14 +296,33 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert document |> LazyHTML.query("#pricing p[id$=how-to-pay]") |> Enum.count() == 0
   end
 
-  test "the nav offers a Pricing link to the pricing section next to Sign in", %{conn: conn} do
+  test "the nav offers the sample report, then a Pricing link to the pricing section next to Sign in", %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#landing-nav nav a") |> LazyHTML.attribute("id") ==
-             ~w(pricing-link sign-in-link)
+             ~w(sample-report-link pricing-link sign-in-link)
 
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[href='#pricing']") |> squish() == "Pricing"
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[data-variant]") |> Enum.count() == 0
+  end
+
+  test "the nav and the journey link to the sample report, each counted as Sample Report with its place",
+       %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    links =
+      for id <- ~w(sample-report-link journey-sample-report-link) do
+        link = LazyHTML.query(document, "##{id}")
+        [classes] = LazyHTML.attribute(link, "class")
+
+        {LazyHTML.attribute(link, "href"),
+         classes |> String.split() |> Enum.filter(&String.starts_with?(&1, "plausible-"))}
+      end
+
+    assert links == [
+             {["/sample-report"], ["plausible-event-name=Sample+Report", "plausible-event-place=nav"]},
+             {["/sample-report"], ["plausible-event-name=Sample+Report", "plausible-event-place=journey"]}
+           ]
   end
 
   test "nothing on the landing page promises anything free, a trial or no card", %{conn: conn} do
@@ -314,7 +380,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              "How do I validate my business idea?",
              "How do I know if people are searching for my business idea?",
              "What would a Google Ads click cost for my idea?",
-             "Who is on the first page of Google, and is the competition too strong?",
+             "Who shows up first on Google, and is the competition too strong?",
              "What do my competitors charge?",
              "What are my chances of a successful business?"
            ]
@@ -349,7 +415,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert answers == [
              "dirmoon shows how many times a month people search for your business idea on Google.",
              "dirmoon shows what businesses pay Google for one ad click. A high price means a customer is worth money.",
-             "dirmoon lists every site on Google's first page and tells you how hard it is to get there.",
+             "dirmoon lists every site on Google's first page, the first 10 results it shows, and tells you how hard it is to get there.",
              "Ask, and dirmoon opens your competitors' pages and lists the prices they publish, each with a link."
            ]
 
@@ -365,7 +431,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     for question <- [
           "How do I know if people are searching for my business idea?",
           "What would a Google Ads click cost for my idea?",
-          "Who is on the first page of Google, and is the competition too strong?",
+          "Who shows up first on Google, and is the competition too strong?",
           "What do my competitors charge?"
         ] do
       assert main |> String.split(question) |> Enum.count() == 2
@@ -397,7 +463,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert launch |> LazyHTML.query("blockquote") |> Enum.count() == 0
   end
 
-  test "the last step answers in plain words and sorts the topics, without an example or a report mock-up",
+  test "the last step answers in plain words and says which topics to go for, without an example or a report mock-up",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
@@ -405,7 +471,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
 
     assert arrival |> LazyHTML.query("[data-part=lead]") |> squish() ==
              "dirmoon gives you a plain answer: people search for this, they search but not many, or almost nobody does. " <>
-               "It sorts the topics into ones to go for, harder ones and ones to skip."
+               "It tells you what to go for, what is harder and what to skip."
 
     assert arrival |> LazyHTML.query("[data-part=decision]") |> Enum.count() == 0
 

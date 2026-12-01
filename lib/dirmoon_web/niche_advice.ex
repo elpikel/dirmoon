@@ -42,7 +42,8 @@ defmodule DirmoonWeb.NicheAdvice do
     },
     harder: %{
       heading: "Your best chance, though not an easy one",
-      intro: "No topic is easy here. This is the one where you have the most room on Google.",
+      intro:
+        "None of these is easy to get onto Google's first page. This is the one where you have the most room on Google.",
       repeats_label?: false
     }
   }

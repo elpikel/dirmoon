@@ -33,7 +33,6 @@ defmodule DirmoonWeb.SiteScanLive do
 
   @not_found_message "Research not found"
   @page_forms %{one: "page", other: "pages"}
-  @niche_forms %{one: "topic", other: "topics"}
   @phrase_forms %{one: "search", other: "searches"}
   @time_forms %{one: "time", other: "times"}
 
@@ -62,7 +61,7 @@ defmodule DirmoonWeb.SiteScanLive do
             navigate={RunDisplay.results_path(@run)}
             class="inline-flex min-h-target-min items-center text-on-app-2 underline decoration-app-line-strong underline-offset-4 transition-colors duration-150 hover:text-on-app hover:decoration-accent"
           >
-            Back to the topics
+            Back to what people look for
           </.link>
           <.link
             id="site-scan-run-link"
@@ -255,7 +254,7 @@ defmodule DirmoonWeb.SiteScanLive do
   attr :run, Run, required: true
 
   defp finding_list(%{finding: %{list: {:niches, niches}}} = assigns) do
-    assigns = assign(assigns, niches: niches, summary: show_label(assigns.finding.list_total, @niche_forms))
+    assigns = assign(assigns, niches: niches, summary: show_all_label(assigns.finding.list_total))
 
     ~H"""
     <details id={"#{@finding.dom_id}-niches"} class="text-sm">
@@ -445,6 +444,9 @@ defmodule DirmoonWeb.SiteScanLive do
   defp typed(nil), do: nil
 
   defp position(%Decimal{} = position), do: "position #{Format.decimal(position, 1)}"
+
+  defp show_all_label(1), do: "Show it"
+  defp show_all_label(count), do: "Show all #{Format.integer(count)}"
 
   defp show_label(1, %{one: one}), do: "Show the #{one}"
   defp show_label(count, %{other: other}), do: "Show the #{Format.integer(count)} #{other}"

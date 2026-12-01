@@ -8,6 +8,7 @@ defmodule DirmoonWeb.ResultsAnswer do
 
   alias Dirmoon.Competition.SerpAssessment
   alias Dirmoon.Format
+  alias Dirmoon.Niches.ClickValue
   alias Dirmoon.Research.Run
   alias DirmoonWeb.RunDisplay
 
@@ -16,17 +17,17 @@ defmodule DirmoonWeb.ResultsAnswer do
     none: %{good_news: nil, rest: "Almost nobody searches for this."},
     some: %{good_news: @good_news, rest: ", but not many."},
     many: %{good_news: @good_news, rest: "."},
-    no_niches: %{good_news: nil, rest: "No topic left."}
+    no_niches: %{good_news: nil, rest: "Nothing is left to choose from."}
   }
 
   @weak_holders "mostly " <> SerpAssessment.weak_page_types_phrase(:and, :plural)
-  @not_checked "I didn't check Google's first page for any topic."
-  @first_page_rule "Topics whose first page is #{@weak_holders}, which a business's page usually beats."
-  @no_niches_note "There is no topic left. Every search I found, and why I left some out, is in the other views."
+  @not_checked "I didn't check Google's first page for any of them."
+  @first_page_rule "I count it as easy when Google's first page for it is #{@weak_holders}, which a business's page usually beats."
+  @no_niches_note "Nothing is left to choose from. Every search I found, and why I left some out, is in the other views."
 
   @time_forms %{one: "time", other: "times"}
-  @niche_forms %{one: "topic", other: "topics"}
-  @phrase_forms %{one: "search", other: "searches"}
+  @value_question "Is a visitor worth money?"
+  @demand_answers %{none: "Almost nobody: ", some: "Yes, but not many: ", many: "Yes: "}
 
   @doc "The headline of an Answer, by its band."
   def headline(answer) do
@@ -62,52 +63,56 @@ defmodule DirmoonWeb.ResultsAnswer do
     %{
       id: :demand,
       question: demand_question(),
-      value: "Too few to measure",
+      value: "Almost nobody: too few to measure",
       note: "#{RunDisplay.place_phrase(place, run)} · Google can't measure even one search a month about your idea."
     }
   end
 
-  defp demand_fact(%{demand: demand, place: place, phrases: phrases, niches: niches}, run) do
+  defp demand_fact(%{demand: demand, place: place, phrases: phrases, band: band}, run) do
     %{
       id: :demand,
       question: demand_question(),
-      value: "#{times(demand)} a month",
+      value: "#{Map.get(@demand_answers, band, "")}#{times(demand)} a month",
       note:
-        "#{RunDisplay.place_phrase(place, run)} · #{Format.integer(phrases)} different " <>
-          "#{Format.plural(phrases, @phrase_forms)} in #{niches} #{Format.plural(niches, @niche_forms)}. " <>
+        "#{RunDisplay.place_phrase(place, run)} · Added up from #{added_up_from(phrases)} about your idea. " <>
           "Near-identical searches are counted once."
     }
   end
 
-  defp value_fact(%{phrase: phrase, cpc: %Decimal{} = cpc, currency: currency}) do
+  defp value_fact(%{phrase: phrase, cpc: cpc, currency: currency}) do
     %{
       id: :value,
-      question: "Is a visitor worth money?",
-      value: "#{Format.money(cpc, currency)} a click",
-      note: "Ad click price of “#{phrase}”, the most typed search."
-    }
-  end
-
-  defp value_fact(%{phrase: phrase}) do
-    %{
-      id: :value,
-      question: "Is a visitor worth money?",
-      value: "No ads",
-      note: "Nobody pays Google for ads on “#{phrase}”, the most typed search."
+      question: @value_question,
+      value: click_value(ClickValue.band(cpc, currency), %{cpc: cpc, currency: currency}),
+      note: click_note(cpc, phrase)
     }
   end
 
   defp value_fact(nil) do
-    %{
-      id: :value,
-      question: "Is a visitor worth money?",
-      value: "No searches",
-      note: "No measured search to price."
-    }
+    %{id: :value, question: @value_question, value: "No searches", note: "No measured search to price."}
   end
 
+  defp click_value(:yes, price), do: "Yes: businesses pay #{money(price)} for one click"
+  defp click_value(:a_little, price), do: "A little: businesses pay #{money(price)} for one click"
+  defp click_value(:hardly, price), do: "Hardly: businesses pay only #{money(price)} for one click"
+  defp click_value(:no_ads, _price), do: "No sign of it: nobody pays Google for ads on this"
+  defp click_value(:unknown, price), do: "Businesses pay #{money(price)} for one click"
+
+  defp click_note(nil, phrase),
+    do:
+      "Businesses don't pay Google for ads on “#{phrase}”, the most typed search, so a visitor from it isn't worth money to them yet."
+
+  defp click_note(_cpc, phrase),
+    do:
+      "What businesses pay Google for one visitor from “#{phrase}”, the most typed search. The more they pay, the more a customer is worth to them."
+
+  defp money(%{cpc: cpc, currency: currency}), do: Format.money(cpc, currency)
+
+  defp added_up_from(1), do: "1 search"
+  defp added_up_from(phrases), do: "#{Format.integer(phrases)} different searches"
+
   defp first_page_fact(%{checked: 0}) do
-    %{id: :first_page, question: first_page_question(), value: "Not checked", note: @not_checked}
+    %{id: :first_page, question: first_page_question(), value: "I didn't check", note: @not_checked}
   end
 
   defp first_page_fact(%{checked: checked, weak: weak}) do
@@ -119,13 +124,15 @@ defmodule DirmoonWeb.ResultsAnswer do
     }
   end
 
-  defp first_page_value(1, 0), do: "Not on the one topic I checked"
-  defp first_page_value(1, 1), do: "On the one topic I checked"
-  defp first_page_value(checked, weak), do: "On #{weak} of #{checked} #{Format.plural(checked, @niche_forms)}"
+  defp first_page_value(1, 0), do: "Not easily: the one I checked is hard"
+  defp first_page_value(1, 1), do: "Yes, for the one I checked"
+  defp first_page_value(checked, 0), do: "Not easily: none of the #{checked} is easy"
+  defp first_page_value(checked, checked), do: "Yes, for all #{checked}"
+  defp first_page_value(checked, weak), do: "Yes, for #{weak} of the #{checked}"
 
   defp demand_question, do: "Does anyone search for it?"
 
-  defp first_page_question, do: "Can you get onto Google's first page?"
+  defp first_page_question, do: "Can you get onto Google's first page, the first 10 results it shows?"
 
   defp times(count), do: "#{Format.integer(count)} #{Format.plural(count, @time_forms)}"
 end

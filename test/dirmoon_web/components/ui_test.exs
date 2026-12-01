@@ -56,7 +56,7 @@ defmodule DirmoonWeb.UITest do
       </UI.nav_card>
       """)
 
-    for class <- ~w(bg-page border-line rounded-nav shadow-nav) do
+    for class <- ~w(bg-page/80 backdrop-blur-md border-line rounded-nav shadow-nav) do
       assert has_class?(document, "#nav", class)
     end
 

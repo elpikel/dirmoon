@@ -8,6 +8,17 @@ defmodule DirmoonWeb.PageHTML do
   The landing page is in English, like the whole app (the audience is
   global). It names no example business and shows no example figures.
 
+  Plausible counts, besides page views, the named events of
+  `analytics_event/2` (Sign Up on both forms, Sign In and Pricing in the top
+  bar, Sample Report on the two links to the sample report) and a Scroll
+  event the first time each `data-track-section` comes into view (`assets/js/track_sections.js`, which reads the event's name
+  from the hero's `data-scroll-event`, rendered by `analytics_event_name/1`);
+  see the README.
+
+  The nav and the journey link to the sample report (`/sample-report`):
+  finished HTML files in `priv/sample_report_pages`, sent as they are by
+  `DirmoonWeb.SampleReportController`, sharing no code with the app.
+
   The pricing section shows the two ways to pay, one research and the
   monthly plan. Every price and number in it
   comes from `Dirmoon.Billing.offer/0` (the `Dirmoon.Billing` config) and
@@ -24,6 +35,13 @@ defmodule DirmoonWeb.PageHTML do
   embed_templates "page_html/*"
 
   @sign_up_form_names [:hero, :closing]
+  @analytics_events %{
+    sign_up: "Sign Up",
+    sign_in: "Sign In",
+    pricing: "Pricing",
+    scroll: "Scroll",
+    sample_report: "Sample Report"
+  }
 
   @page_title "Validate your business idea with Google search data"
   @meta_description "Niche finder: test a business idea with real monthly search volume and keyword competition."
@@ -136,7 +154,7 @@ defmodule DirmoonWeb.PageHTML do
       method="post"
       class={[
         "flex w-full max-w-[640px] flex-col items-center gap-4 text-left",
-        "plausible-event-name=Sign+Up plausible-event-form=#{@name}"
+        analytics_event(:sign_up, form: @name)
       ]}
     >
       <input type="hidden" name="form" value={@name} />
@@ -187,6 +205,7 @@ defmodule DirmoonWeb.PageHTML do
       <ol class="m-0 flex list-none flex-col gap-12 p-0 pb-4 sm:gap-20 sm:pl-[88px]">
         <.journey_stop
           id={"#{@id}-launch"}
+          section="journey-launch"
           number="01"
           marker="launch"
           title="How do I validate my business idea?"
@@ -198,6 +217,7 @@ defmodule DirmoonWeb.PageHTML do
 
         <.journey_stop
           id={"#{@id}-demand"}
+          section="journey-demand"
           number="02"
           title="How do I know if people are searching for my business idea?"
         >
@@ -208,6 +228,7 @@ defmodule DirmoonWeb.PageHTML do
 
         <.journey_stop
           id={"#{@id}-click-price"}
+          section="journey-click-price"
           number="03"
           title="What would a Google Ads click cost for my idea?"
         >
@@ -218,16 +239,18 @@ defmodule DirmoonWeb.PageHTML do
 
         <.journey_stop
           id={"#{@id}-competition"}
+          section="journey-competition"
           number="04"
-          title="Who is on the first page of Google, and is the competition too strong?"
+          title="Who shows up first on Google, and is the competition too strong?"
         >
           <:lead>
-            dirmoon lists every site on Google's first page and tells you how hard it is to get there.
+            dirmoon lists every site on Google's first page, the first 10 results it shows, and tells you how hard it is to get there.
           </:lead>
         </.journey_stop>
 
         <.journey_stop
           id={"#{@id}-competitor-prices"}
+          section="journey-competitor-prices"
           number="05"
           title="What do my competitors charge?"
         >
@@ -238,12 +261,13 @@ defmodule DirmoonWeb.PageHTML do
 
         <.journey_stop
           id={"#{@id}-arrival"}
+          section="journey-arrival"
           number="06"
           marker="arrival"
           title="What are my chances of a successful business?"
         >
           <:lead>
-            dirmoon gives you a plain answer: people search for this, they search but not many, or almost nobody does. It sorts the topics into ones to go for, harder ones and ones to skip.
+            dirmoon gives you a plain answer: people search for this, they search but not many, or almost nobody does. It tells you what to go for, what is harder and what to skip.
           </:lead>
         </.journey_stop>
       </ol>
@@ -254,6 +278,7 @@ defmodule DirmoonWeb.PageHTML do
   attr :id, :string, required: true
   attr :number, :string, required: true
   attr :title, :string, required: true
+  attr :section, :string, required: true, doc: "its name in the Scroll event (`data-track-section`)"
 
   attr :marker, :string,
     default: "question",
@@ -264,7 +289,7 @@ defmodule DirmoonWeb.PageHTML do
 
   defp journey_stop(assigns) do
     ~H"""
-    <li id={@id} data-part="step" class="flex flex-col gap-4">
+    <li id={@id} data-part="step" data-track-section={@section} class="flex flex-col gap-4">
       <div class="flex flex-col gap-3">
         <div class="relative">
           <.journey_marker number={@number} kind={@marker} />
@@ -346,6 +371,36 @@ defmodule DirmoonWeb.PageHTML do
     </article>
     """
   end
+
+  @doc """
+  The classes that make Plausible count a click on a link, or the submit of
+  a form, as a named event (its tagged-events script): `event` is one of
+  #{inspect(Map.keys(@analytics_events))}, `properties` its custom properties.
+  A class can't hold a space, so spaces in names and values become `+`.
+
+      iex> DirmoonWeb.PageHTML.analytics_event(:sign_in, place: "nav")
+      "plausible-event-name=Sign+In plausible-event-place=nav"
+
+      iex> DirmoonWeb.PageHTML.analytics_event(:sign_up, form: "top bar")
+      "plausible-event-name=Sign+Up plausible-event-form=top+bar"
+  """
+  def analytics_event(event, properties) do
+    Enum.join(
+      ["plausible-event-name=#{class_safe(analytics_event_name(event))}"] ++
+        Enum.map(properties, fn {key, value} -> "plausible-event-#{key}=#{class_safe(value)}" end),
+      " "
+    )
+  end
+
+  @doc """
+  The name Plausible counts `event` under.
+
+      iex> DirmoonWeb.PageHTML.analytics_event_name(:scroll)
+      "Scroll"
+  """
+  def analytics_event_name(event), do: Map.fetch!(@analytics_events, event)
+
+  defp class_safe(value), do: value |> to_string() |> String.replace(" ", "+")
 
   defp marker_class("question"), do: "border-2 border-accent bg-ink text-accent"
   defp marker_class(_launch_or_arrival), do: "bg-accent text-ink ring-2 ring-ink"

@@ -152,7 +152,7 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
 
     1. Sign in with your email.
     2. Describe your idea in one sentence and pick a country, or the whole world.
-    3. dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Then it tells you which topics to go for, which are harder to get onto Google's first page, and which to skip.
+    3. dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page, the first 10 results it shows. Then it tells you what to go for, what is harder to get onto Google's first page, and what to skip.
 
     #{button}
     """
@@ -168,7 +168,7 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
 
     2. Is a customer worth money? dirmoon shows what businesses pay Google for one ad click. A high price means others already earn from these customers.
 
-    3. Can you get onto Google's first page? dirmoon lists who is there now. Blogs, forums and directories are easy to pass. Businesses like yours and big portals are hard.
+    3. Can you get onto Google's first page, the first 10 results it shows? dirmoon lists who is there now. Blogs, forums and directories are easy to pass. Businesses like yours and big portals are hard.
 
     4. What do competitors charge? Ask, and dirmoon opens your competitors' pages and lists the prices they publish, each with a link.
 

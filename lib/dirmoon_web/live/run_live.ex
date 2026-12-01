@@ -10,6 +10,9 @@ defmodule DirmoonWeb.RunLive do
   """
   use DirmoonWeb, :live_view
 
+  alias Dirmoon.Format
+  alias Dirmoon.Niches
+  alias Dirmoon.Niches.Grouping
   alias Dirmoon.PlainFailure
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
@@ -23,6 +26,8 @@ defmodule DirmoonWeb.RunLive do
   alias DirmoonWeb.StepProgress
 
   @competition_step Steps.number!(:competition)
+  @filter_and_group_step Steps.number!(:filter_and_group)
+  @phrase_forms %{one: "search", other: "searches"}
   @checked_phrases_limit 8
   @not_found_message "Research not found"
   @step_not_finished "This step didn't finish."
@@ -31,12 +36,12 @@ defmodule DirmoonWeb.RunLive do
     seeds: "I guess what customers might type into Google, and the questions they ask",
     expansion: "I look up what people really type into Google, starting from those ideas",
     volumes: "How many times a month people type each search, and what businesses pay Google for one ad click",
-    filter_and_group: "I leave out searches that aren't about the business and sort the rest by what customers want",
-    competition: "Who is on Google's first page for the searches people type most",
+    filter_and_group:
+      "I leave out searches that aren't about the business and put the rest together by what people look for",
+    competition: "Who is in the first 10 results Google shows for the searches people type most",
     current_positions: "Where your site already shows up on Google",
     recommendations:
-      "I sort the topics into ones to go for, harder ones and ones to skip, " <>
-        "by how often people search and how easy it is to get onto Google's first page"
+      "For everything people look for, I check two things: do enough people search for it, and can you get into the first 10 results Google shows"
   }
 
   @impl true
@@ -83,17 +88,6 @@ defmodule DirmoonWeb.RunLive do
               >
                 {step.summary}
               </span>
-              <.step_activities
-                :if={step.progress}
-                number={step.number}
-                activities={step.progress.activities}
-              />
-              <.step_progress
-                :if={step.progress}
-                number={step.number}
-                name={step.name}
-                progress={step.progress}
-              />
               <span
                 :if={step.status == :failed}
                 id={"step-#{step.number}-error"}
@@ -116,6 +110,7 @@ defmodule DirmoonWeb.RunLive do
             checked_phrases={@streams.checked_phrases}
           />
           <.step_detail :if={@detail == :step} step={@current_step} />
+          <.found_niches :if={@detail in [:step, :competition]} niches={@found_niches} />
           <.state_detail
             :if={@detail == :state}
             run={@run}
@@ -350,7 +345,7 @@ defmodule DirmoonWeb.RunLive do
       id={"step-#{@number}-activity"}
       phx-hook=".Activities"
       phx-update="ignore"
-      class="text-xs text-on-app-2"
+      class="text-2xl leading-tight font-bold tracking-[-0.02em]"
     >
       <span
         data-part="shown"
@@ -379,7 +374,7 @@ defmodule DirmoonWeb.RunLive do
       aria-valuemin="0"
       aria-valuemax={@progress.total}
       aria-valuenow={@progress.done}
-      class="mt-1 h-1 max-w-[320px] overflow-hidden rounded-pill bg-app-line"
+      class="mt-1 h-2 max-w-[480px] overflow-hidden rounded-pill bg-app-line"
     >
       <div
         class="h-full bg-accent transition-[width] duration-500"
@@ -404,7 +399,7 @@ defmodule DirmoonWeb.RunLive do
       data-usual={StepProgress.usual_words(@progress.typical_seconds)}
       data-overrun={StepProgress.overrun_words()}
       data-cap={StepProgress.time_percent_cap()}
-      class="mt-1 flex max-w-[320px] flex-col gap-1"
+      class="mt-1 flex max-w-[480px] flex-col gap-1.5"
     >
       <span data-part="timing" class="font-mono text-[11px] text-on-app-muted">
         {StepProgress.timing(@progress, @now)}
@@ -416,7 +411,7 @@ defmodule DirmoonWeb.RunLive do
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow={StepProgress.time_percent(@progress, @now)}
-        class="h-1 overflow-hidden rounded-pill bg-app-line"
+        class="h-2 overflow-hidden rounded-pill bg-app-line"
       >
         <div
           data-part="fill"
@@ -431,7 +426,7 @@ defmodule DirmoonWeb.RunLive do
 
   defp step_progress(assigns) do
     ~H"""
-    <div class="mt-1 flex max-w-[320px] flex-col gap-1">
+    <div class="mt-1 flex max-w-[480px] flex-col gap-1.5">
       <span
         :if={@progress.started_at}
         id={"step-#{@number}-timer"}
@@ -448,10 +443,39 @@ defmodule DirmoonWeb.RunLive do
         role="progressbar"
         aria-label={"Progress: #{@name}"}
         aria-busy="true"
-        class="h-1 overflow-hidden rounded-pill bg-app-line"
+        class="h-2 overflow-hidden rounded-pill bg-app-line"
       >
         <div data-part="sweep" class="progress-sweep h-full rounded-pill bg-accent"></div>
       </div>
+    </div>
+    """
+  end
+
+  attr :niches, :list, required: true
+
+  defp found_niches(%{niches: []} = assigns), do: ~H""
+
+  defp found_niches(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2">
+      <span class="font-mono text-[11px] uppercase tracking-[0.08em] text-on-app-muted">
+        What people look for
+      </span>
+      <ul
+        id="found-niches"
+        class="m-0 flex list-none flex-col rounded-tile border border-app-line-strong bg-app-raised p-0"
+      >
+        <li
+          :for={niche <- @niches}
+          id={"found-niche-#{niche.id}"}
+          class="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-app-line-strong px-[18px] py-3 first:border-t-0"
+        >
+          <span class="min-w-0 text-[15px] font-medium break-words">{niche.name}</span>
+          <span class="font-mono text-[11px] text-on-app-muted">
+            {phrase_count_words(niche.phrase_count)}
+          </span>
+        </li>
+      </ul>
     </div>
     """
   end
@@ -465,25 +489,16 @@ defmodule DirmoonWeb.RunLive do
       <span class="font-mono text-[11px] text-on-app-muted">
         step {@step.label_number} · {@step.name}
       </span>
-      <%= if @step.progress && @step.progress.done do %>
-        <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
-          {@step.progress.line}
-        </span>
-        <div
-          id="run-progress"
-          role="progressbar"
-          aria-label="Searches checked"
-          aria-valuemin="0"
-          aria-valuemax={@step.progress.total}
-          aria-valuenow={@step.progress.done}
-          class="h-2 overflow-hidden rounded-pill bg-app-line"
+      <%= if @step.progress do %>
+        <.step_activities number={@step.number} activities={@step.progress.activities} />
+        <.step_progress number={@step.number} name={@step.name} progress={@step.progress} />
+        <p
+          :if={@step.progress.line}
+          id={"step-#{@step.number}-count"}
+          class="m-0 text-[15px] leading-normal text-on-app-2"
         >
-          <div
-            class="h-full bg-accent transition-[width] duration-500"
-            style={"width: #{StepProgress.percent(@step.progress)}%"}
-          >
-          </div>
-        </div>
+          {@step.progress.line}
+        </p>
       <% else %>
         <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">
           Checking the first searches on Google
@@ -529,7 +544,7 @@ defmodule DirmoonWeb.RunLive do
     """
   end
 
-  defp step_detail(assigns) do
+  defp step_detail(%{step: %{progress: nil}} = assigns) do
     ~H"""
     <div class="flex flex-col gap-2">
       <span class="font-mono text-[11px] text-on-app-muted">
@@ -537,6 +552,25 @@ defmodule DirmoonWeb.RunLive do
       </span>
       <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">{@step.name}</span>
       <p class="m-0 text-[15px] leading-normal text-on-app-2">{@step.summary}</p>
+    </div>
+    """
+  end
+
+  defp step_detail(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2">
+      <span class="font-mono text-[11px] text-on-app-muted">
+        step {@step.label_number} · {@step.name}
+      </span>
+      <.step_activities number={@step.number} activities={@step.progress.activities} />
+      <.step_progress number={@step.number} name={@step.name} progress={@step.progress} />
+      <p
+        :if={@step.progress.line}
+        id={"step-#{@step.number}-count"}
+        class="m-0 text-[15px] leading-normal text-on-app-2"
+      >
+        {@step.progress.line}
+      </p>
     </div>
     """
   end
@@ -562,7 +596,7 @@ defmodule DirmoonWeb.RunLive do
     ~H"""
     <div class="flex flex-col gap-3">
       <span id="run-failure" class="text-2xl leading-tight font-bold tracking-[-0.02em]">
-        Step {@step.number} didn't finish.
+        Step {@step.displayed_number} didn't finish.
       </span>
       <p
         :if={PlainFailure.cause(@step.error)}
@@ -587,7 +621,7 @@ defmodule DirmoonWeb.RunLive do
     <div class="flex flex-col gap-3">
       <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">Research stopped.</span>
       <p class="m-0 text-[15px] leading-normal text-on-app-2">
-        Resume and I'll start from step {@step.number}. I won't repeat the steps that are done.
+        Resume and I'll start from step {@step.displayed_number}. I won't repeat the steps that are done.
       </p>
     </div>
     """
@@ -641,7 +675,9 @@ defmodule DirmoonWeb.RunLive do
     typical_seconds = typical_seconds(socket, run)
     step_rows = step_rows(run, typical_seconds)
 
-    assign(socket,
+    socket
+    |> assign_found_niches(run)
+    |> assign(
       typical_seconds: typical_seconds,
       page_title: "Research · #{short_description}",
       run: run,
@@ -656,6 +692,33 @@ defmodule DirmoonWeb.RunLive do
     )
   end
 
+  defp assign_found_niches(socket, %Run{steps: steps} = run) do
+    case Enum.find(steps, &(&1.number == @filter_and_group_step)) do
+      %RunStep{status: :done} ->
+        read_at =
+          for %RunStep{number: number, finished_at: finished_at} <- steps,
+              number in [@filter_and_group_step, @competition_step],
+              do: finished_at
+
+        if Map.has_key?(socket.assigns, :found_niches) and socket.assigns.found_niches_at == read_at do
+          socket
+        else
+          assign(socket, found_niches: niches_with_phrases(run), found_niches_at: read_at)
+        end
+
+      _not_done ->
+        assign(socket, found_niches: [], found_niches_at: nil)
+    end
+  end
+
+  defp phrase_count_words(count), do: "#{Format.integer(count)} #{Format.plural(count, @phrase_forms)}"
+
+  defp niches_with_phrases(run) do
+    run
+    |> Niches.list_for_run()
+    |> Enum.filter(&(&1.status != :rejected and &1.phrase_count > 0))
+  end
+
   defp typical_seconds(socket, %Run{steps: steps}) do
     known = Map.get(socket.assigns, :typical_seconds, %{})
 
@@ -668,16 +731,17 @@ defmodule DirmoonWeb.RunLive do
   defp step_rows(%Run{steps: steps} = run, typical_seconds) do
     steps_by_number = Map.new(steps, &{&1.number, &1})
 
-    Enum.map(Steps.shown(), fn %{number: number, key: key, name: name} ->
+    Enum.map(Steps.shown_for(run.mode), fn %{number: number, key: key, name: name} ->
       step = Map.get(steps_by_number, number, %RunStep{number: number, status: :waiting})
       progress = StepProgress.view(run, step, Map.get(typical_seconds, number))
 
       %{
         number: number,
-        label_number: step_label_number(number),
+        displayed_number: Steps.displayed_number(number, run.mode),
+        label_number: number |> Steps.displayed_number(run.mode) |> step_label_number(),
         name: name,
         status: step.status,
-        summary: step_summary(step, %{key: key, progress: progress}),
+        summary: step_summary(step, %{key: key, progress: progress, run: run}),
         progress: progress,
         error: step.error
       }
@@ -691,7 +755,10 @@ defmodule DirmoonWeb.RunLive do
 
   defp step_failure_line(error), do: PlainFailure.cause(error) || @step_not_finished
 
-  defp step_summary(_step, %{progress: %{line: line}}), do: line
+  defp step_summary(%RunStep{status: :running}, %{progress: %{}}), do: nil
+
+  defp step_summary(%RunStep{number: @filter_and_group_step, status: :done}, %{run: run}), do: Grouping.done_line(run)
+
   defp step_summary(%RunStep{result: result}, _context) when is_binary(result), do: result
   defp step_summary(_step, %{key: key}), do: Map.fetch!(@step_hints, key)
 

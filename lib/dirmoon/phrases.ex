@@ -12,6 +12,7 @@ defmodule Dirmoon.Phrases do
   alias Dirmoon.Phrases.Demand
   alias Dirmoon.Phrases.Metrics
   alias Dirmoon.Phrases.Phrase
+  alias Dirmoon.Phrases.Rejection
   alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Repo
   alias Dirmoon.Research.Run
@@ -258,21 +259,32 @@ defmodule Dirmoon.Phrases do
   end
 
   @doc """
-  How many of the run's Phrases are kept and how many rejected.
+  How many of the run's Phrases are kept, and how many it read and left
+  out: Rejected Phrases but those `Dirmoon.Phrases.Rejection` says are not
+  shown as left out (beyond Step 4's limit, or sent as another form).
 
-  Returns `%{kept: count, rejected: count}`.
+  Returns `%{kept: count, left_out: count}`.
   """
-  def count_by_status(%Run{} = run) do
-    counts =
-      run
-      |> run_phrases_query()
-      |> group_by([run_phrase: run_phrase], run_phrase.status)
-      |> select([run_phrase: run_phrase], {run_phrase.status, count(run_phrase.id)})
-      |> Repo.all()
-      |> Map.new()
+  def count_kept_and_left_out(%Run{} = run) do
+    %{kept: count_kept_for_run(run), left_out: run |> run_phrases_query() |> only_left_out() |> Repo.aggregate(:count)}
+  end
 
-    statuses = RunPhrase.statuses()
-    Map.new(statuses, &{&1, Map.get(counts, &1, 0)})
+  @doc """
+  The Phrases the run read and left out (`count_kept_and_left_out/1`),
+  grouped by `Dirmoon.Phrases.Rejection.heading/1` of their reason, the
+  largest group first, then by reason; each group's Phrases as
+  `list_for_run/2` orders and loads them.
+
+  Returns `[%{reason: String.t(), run_phrases: [RunPhrase]}]`.
+  """
+  def left_out_by_reason(%Run{} = run) do
+    run
+    |> list_query()
+    |> only_left_out()
+    |> Repo.all()
+    |> Enum.group_by(&Rejection.heading(&1.rejection_reason))
+    |> Enum.map(fn {reason, run_phrases} -> %{reason: reason, run_phrases: run_phrases} end)
+    |> Enum.sort_by(&{-length(&1.run_phrases), &1.reason})
   end
 
   @doc "How many Phrases the run has."
@@ -423,6 +435,22 @@ defmodule Dirmoon.Phrases do
   end
 
   defp only_kept(query), do: where(query, [run_phrase: run_phrase], run_phrase.status == ^:kept)
+
+  defp only_left_out(query) do
+    not_left_out_reasons = Rejection.not_left_out_reasons()
+
+    Enum.reduce(
+      Rejection.not_left_out_beginnings(),
+      where(
+        query,
+        [run_phrase: run_phrase],
+        run_phrase.status == ^:rejected and run_phrase.rejection_reason not in ^not_left_out_reasons
+      ),
+      fn beginning, filtered ->
+        where(filtered, [run_phrase: run_phrase], not like(run_phrase.rejection_reason, ^"#{beginning}%"))
+      end
+    )
+  end
 
   defp place_location_code(%Run{city_location_code: city_location_code}, :city), do: city_location_code
   defp place_location_code(%Run{} = run, _country_or_world), do: Run.market_location_code(run)

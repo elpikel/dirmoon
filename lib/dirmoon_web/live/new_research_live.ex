@@ -35,6 +35,18 @@ defmodule DirmoonWeb.NewResearchLive do
 
   @recent_runs_count 5
   @whole_world_option {"Whole world", ""}
+
+  @other_country_names %{
+    "AE" => "UAE Emirates",
+    "CI" => "Ivory Coast",
+    "CZ" => "Czech Republic Czechia",
+    "GB" => "UK England Scotland Wales Northern Ireland Great Britain",
+    "KR" => "South Korea",
+    "MM" => "Burma",
+    "NL" => "Holland",
+    "TR" => "Turkey Türkiye",
+    "US" => "USA America"
+  }
   @mode :new_idea
 
   @example_prompts [
@@ -157,13 +169,26 @@ defmodule DirmoonWeb.NewResearchLive do
                   />
                 </div>
                 <p
+                  :if={!@markets_problem}
+                  id="research-language-hint"
+                  class="m-0 flex items-start gap-2 text-sm leading-normal text-on-app-2"
+                >
+                  <.icon name="hero-language" class="mt-0.5 size-4 shrink-0 text-on-app-muted" />
+                  <span>
+                    I'll look for searches in {language_in_sentence(
+                      @language_options,
+                      @form[:language_code].value
+                    )}, whatever language you describe the business in. Pick the language your customers type into Google.
+                  </span>
+                </p>
+                <p
                   :if={@whole_world? and !@markets_problem}
                   id="research-world-hint"
                   class="m-0 flex items-start gap-2 text-sm leading-normal text-on-app-2"
                 >
                   <.icon name="hero-globe-alt" class="mt-0.5 size-4 shrink-0 text-on-app-muted" />
                   <span>
-                    Whole world. I'll count searches worldwide. Google shows different results in each country, so I'll look at who is on its first page as seen from {RunDisplay.country_in_sentence(
+                    Whole world. I'll count searches worldwide. Google shows different results in each country, so I'll look at the first 10 results Google shows people in {RunDisplay.country_in_sentence(
                       @first_page_country_name
                     )}.
                   </span>
@@ -400,7 +425,7 @@ defmodule DirmoonWeb.NewResearchLive do
     with {:ok, countries} <- Markets.countries(),
          {:ok, languages} <- Markets.languages() do
       assign(socket,
-        country_options: [@whole_world_option | Enum.map(countries, &{&1.name, &1.country_code})],
+        country_options: [@whole_world_option | Enum.map(countries, &country_option/1)],
         language_options: Enum.map(languages, &{&1.name, &1.language_code}),
         first_page_country_name: first_page_country_name(countries),
         markets_problem: nil
@@ -422,6 +447,16 @@ defmodule DirmoonWeb.NewResearchLive do
 
   defp markets_problem(_reason) do
     "I couldn't load the countries and languages from the Google search data provider (DataForSEO). Reload this page in a moment."
+  end
+
+  defp country_option(%{name: name, country_code: country_code}),
+    do: {name, country_code, Map.get(@other_country_names, country_code)}
+
+  defp language_in_sentence(language_options, language_code) do
+    case List.keyfind(language_options, language_code, 1) do
+      {name, _language_code} -> name
+      nil -> "the language you pick"
+    end
   end
 
   defp default_market_params([%Run{country_code: country_code, language_code: language_code} | _older_runs]) do

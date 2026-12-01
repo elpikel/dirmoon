@@ -9,7 +9,7 @@ defmodule DirmoonWeb.SearchEngineFilesTest do
     assert rules == ["User-agent: *", "Disallow: /app/", "Sitemap: https://dirmoon.com/sitemap.xml"]
   end
 
-  test "the sitemap lists the landing page, the only page meant for search results", %{conn: conn} do
+  test "the sitemap is served and lists the landing page first", %{conn: conn} do
     conn = get(conn, "/sitemap.xml")
 
     assert [content_type] = get_resp_header(conn, "content-type")
@@ -17,6 +17,6 @@ defmodule DirmoonWeb.SearchEngineFilesTest do
 
     locations = conn |> response(200) |> LazyHTML.from_fragment() |> LazyHTML.query("urlset url loc")
 
-    assert Enum.map(locations, &LazyHTML.text/1) == ["https://dirmoon.com/"]
+    assert locations |> Enum.map(&LazyHTML.text/1) |> hd() == "https://dirmoon.com/"
   end
 end

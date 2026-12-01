@@ -9,9 +9,13 @@ defmodule DirmoonWeb.ResultsLiveTest do
   alias Dirmoon.Format
   alias Dirmoon.Niches.Niche
   alias Dirmoon.Pages.Page
+  alias Dirmoon.Phrases.Rejection
   alias Dirmoon.PriceChecks
   alias Dirmoon.PriceChecks.CompetitorOffer
   alias Dirmoon.PriceChecks.PriceCheck
+
+  # The answer view
+
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
@@ -23,8 +27,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
   alias DirmoonWeb.RunDisplay
 
   @brief_word ~r/\bbriefs?\b/i
-
-  # The answer view
 
   test "the results open with the answer: the headline as the page's h1 and three facts, leaving Rejected Niches out",
        %{conn: conn} do
@@ -44,9 +46,15 @@ defmodule DirmoonWeb.ResultsLiveTest do
            )
 
     assert has_element?(view, "#answer-fact-demand [data-part=value]", "#{Format.integer(demand)} times a month")
-    assert has_element?(view, "#answer-fact-demand [data-part=note]", "in Poland · 1 different search in 1 topic")
-    assert has_element?(view, "#answer-fact-value [data-part=value]", "No ads")
-    assert has_element?(view, "#answer-fact-first_page [data-part=value]", "On the one topic I checked")
+
+    assert has_element?(
+             view,
+             "#answer-fact-demand [data-part=note]",
+             "in Poland · Added up from 1 search about your idea"
+           )
+
+    assert has_element?(view, "#answer-fact-value [data-part=value]", "No sign of it: nobody pays Google for ads on this")
+    assert has_element?(view, "#answer-fact-first_page [data-part=value]", "Yes, for the one I checked")
 
     assert has_element?(view, "#view-answer[aria-current=page]", "Answer")
     assert current_tab_count(view) == 1
@@ -231,9 +239,16 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(answer_view, "#niche-decision > #niche-facts:last-child")
     assert lime_buttons(answer_view) == 0
 
-    for part <- ["#niche-name", "#niche-verdict", "#niche-facts"] do
+    for part <- ["#niche-name", "#niche-facts"] do
       assert element_text(answer_view, "#niche-decision #{part}") == element_text(page_view, "#niche-decision #{part}")
     end
+
+    assert element_text(page_view, "#niche-verdict") ==
+             String.replace(
+               element_text(answer_view, "#niche-verdict"),
+               "Google's first page",
+               "Google's first page (the first 10 results it shows)"
+             )
 
     assert element_text(answer_view, "#niche-evidence") == element_text(page_view, "#niche-evidence")
 
@@ -274,7 +289,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#start-here-intro",
-             "No topic is easy here. This is the one where you have the most room on Google."
+             "None of these is easy to get onto Google's first page. This is the one where you have the most room on Google."
            )
 
     assert has_element?(
@@ -285,7 +300,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     refute has_element?(view, "#niche-decision.shadow-prompt")
 
-    assert has_element?(view, "#runners-up h2", "Other topics worth going after")
+    assert has_element?(view, "#runners-up h2", "Also worth going after")
     assert has_element?(view, "#runner-up-#{runner_up.id}")
 
     assert has_element?(view, "#start-here-heading", "Your best chance")
@@ -327,7 +342,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
       assert has_element?(view, "#niche-label", "First page not checked")
       refute has_element?(view, "#niche-trend")
       refute has_element?(view, "#niche-fact-season")
-      assert has_element?(view, "#niche-phrases-#{unmeasured.id}", "—")
+      assert has_element?(view, "#niche-phrases-#{unmeasured.id}", "too few to measure")
     end
   end
 
@@ -402,7 +417,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#answer #answer-world-note",
-             "Searches are counted worldwide. Google's first page is the one people in the United States see."
+             "Searches are counted worldwide. The first 10 results Google shows are the ones people in the United States see."
            )
 
     assert skip_row_text(view, nobody) ==
@@ -418,7 +433,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Too few to measure")
+    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost nobody: too few to measure")
 
     assert has_element?(
              view,
@@ -435,7 +450,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Too few to measure")
+    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost nobody: too few to measure")
 
     assert has_element?(
              view,
@@ -472,7 +487,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niche-evidence-first-pages #niche-world-note",
-             "Searches are counted worldwide. Google's first page is the one people in the United States see."
+             "Searches are counted worldwide. The first 10 results Google shows are the ones people in the United States see."
            )
   end
 
@@ -557,7 +572,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
       assert has_element?(
                view,
                ~s(nav#niche-breadcrumb[aria-label=Breadcrumb] a#niche-breadcrumb-parent[href="/app/runs/#{run.id}/results?view=topics"]),
-               "All topics"
+               "What people look for"
              )
 
       assert has_element?(view, "#niche-breadcrumb #niche-breadcrumb-current[aria-current=page]", "Nisza otwarta testowa")
@@ -587,7 +602,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
     assert has_element?(view, "#start-here[data-niche-id='#{start.id}']")
-    assert has_element?(view, "#runners-up h2", "Other topics worth going after")
+    assert has_element?(view, "#runners-up h2", "Also worth going after")
     assert has_element?(view, "#runners-up article:nth-child(1)#runner-up-#{second.id}")
     assert has_element?(view, "#runners-up article:nth-child(2)#runner-up-#{third.id}")
     assert has_element?(view, "#runners-up article:nth-child(3)#runner-up-#{strong.id}")
@@ -612,7 +627,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              ~s(#runners-up-more[href="/app/runs/#{run.id}/results?view=topics"]),
-             "See 1 more topic"
+             "See 1 more"
            )
 
     refute has_element?(view, "#skip-list")
@@ -625,7 +640,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              )
     end
 
-    view |> element("#runner-up-#{second.id}-open", "Open this topic") |> render_click()
+    view |> element("#runner-up-#{second.id}-open", "See the details") |> render_click()
 
     assert_patch(view, "/app/runs/#{run.id}/results?niche=#{second.id}&view=topics")
     assert has_element?(view, "#niche-detail h1", "Nisza druga dobra")
@@ -746,7 +761,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute has_element?(view, "#results-headline [data-part=underline]")
     refute has_element?(view, "#answer .stroke-accent")
     assert has_element?(view, "#app-status #run-asked")
-    assert has_element?(view, "#answer-fact-value [data-part=value]", "$0.40 a click")
+    assert has_element?(view, "#answer-fact-value [data-part=value]", "$0.40 for one click")
     assert has_element?(view, "#skip-niche-#{low.id}")
     refute has_element?(view, "#start-here")
     refute has_element?(view, "#niche-decision")
@@ -763,13 +778,13 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#answer[data-band=no_niches] #results-headline", "No topic left.")
+    assert has_element?(view, "#answer[data-band=no_niches] #results-headline", "Nothing is left to choose from.")
     refute has_element?(view, "#results-headline [data-part=underline]")
 
     assert has_element?(
              view,
              "#answer #answer-no-niches-note",
-             "There is no topic left. Every search I found, and why I left some out, is in the other views."
+             "Nothing is left to choose from. Every search I found, and why I left some out, is in the other views."
            )
 
     assert has_element?(view, "#app-status #run-asked")
@@ -794,6 +809,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#answer-sources-phrases", "All 2 searches")
 
     assert has_element?(
+             # Views and the Niche in the URL
              view,
              ~s(#answer-sources-rejected[href="/app/runs/#{run.id}/results?view=rejected"]),
              "1 search I left out, and why"
@@ -802,6 +818,8 @@ defmodule DirmoonWeb.ResultsLiveTest do
     view |> element("#answer-sources-rejected") |> render_click()
 
     assert_patch(view, "/app/runs/#{run.id}/results?view=rejected")
+    assert has_element?(view, "#left-out-reason-0", "poza ofertą testową")
+    view |> element("#left-out-reason-0-toggle") |> render_click()
     assert has_element?(view, "#rejected-phrases-#{rejected.id}")
   end
 
@@ -830,6 +848,8 @@ defmodule DirmoonWeb.ResultsLiveTest do
   test "the description stays in full in the status row, whatever its length", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
 
+    # The topics view
+
     description =
       "An online tool that checks whether people look for a business idea before you build it. For founders and small business owners."
 
@@ -843,8 +863,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#app-status #run-market", "Płock, Poland · Polish")
     refute has_element?(view, "#run-description-toggle")
   end
-
-  # Views and the Niche in the URL
 
   test "an unknown view and the old Niches view open the answer", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
@@ -883,7 +901,168 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert Repo.get!(Niche, foreign.id).status == :proposed
   end
 
-  # The topics view
+  test "each results view says once, where it first names Google's first page, that it is the first 10 results Google shows",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = go_niche(run, cut_off(:skip_below) + 40, %{})
+
+    for {path, first_mention} <- [
+          {~p"/app/runs/#{run}/results", "#answer-fact-first_page"},
+          {~p"/app/runs/#{run}/results?view=topics", "#niches-go-count"},
+          {~p"/app/runs/#{run}/results?#{[niche: niche.id]}", "#niche-verdict"}
+        ] do
+      {:ok, view, _html} = live(conn, path)
+      text = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#results") |> LazyHTML.text()
+
+      assert has_element?(view, first_mention, "the first 10 results it shows")
+      assert text |> String.split("the first 10 results it shows") |> length() == 2
+    end
+  end
+
+  test "a Skip page opened on its own explains Google's first page at its first mention, once", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    go_niche(run, cut_off(:skip_below) + 40, %{})
+    unchecked = niche_with_search(run: run, name: "Skip without a checked first page")
+    checked = insert(:niche, run: run, name: "Skip with a checked first page")
+    phrase = phrase_in_niche(run, checked, %{volume: 3, cpc: nil})
+    insert(:serp_assessment, run: run, phrase: phrase.phrase, labels: labels(%{"blog" => 6, "forum" => 4}))
+
+    for {niche, first_mention} <- [{unchecked, "#niche-fact-first-page"}, {checked, "#niche-evidence-first-pages"}] do
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+      text = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#results") |> LazyHTML.text()
+
+      refute has_element?(view, "#niche-verdict", "first page")
+      assert has_element?(view, first_mention, "Google's first page (the first 10 results it shows)")
+      assert text |> String.split("the first 10 results it shows") |> length() == 2
+    end
+  end
+
+  test "a Skip page opened on its own where Google showed no results explains Google's first page on its fact, once",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    go_niche(run, cut_off(:skip_below) + 40, %{})
+    empty = insert(:niche, run: run, name: "Skip with an empty first page")
+    phrase = phrase_in_niche(run, empty, %{volume: 3, cpc: nil})
+    snapshot = insert(:serp_snapshot, phrase: phrase.phrase, location_code: run.location_code, results: [])
+    insert(:serp_assessment, run: run, phrase: phrase.phrase, serp_snapshot: snapshot, labels: [])
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: empty.id]}")
+    text = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#results") |> LazyHTML.text()
+
+    refute has_element?(view, "#niche-verdict", "first page")
+
+    assert has_element?(
+             view,
+             "#niche-fact-first-page",
+             "on Google's first page (the first 10 results it shows) for these searches"
+           )
+
+    assert text |> String.split("the first 10 results it shows") |> length() == 2
+  end
+
+  test "a page's searches come in two groups: the ones whose first 10 results I read, with how much they cover, and the rest",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    first = phrase_in_niche(run, niche, %{volume: 600, cpc: nil})
+    second = phrase_in_niche(run, niche, %{volume: 300, cpc: nil})
+    rest = phrase_in_niche(run, niche, %{volume: 100, cpc: nil})
+    Enum.each([first, second], &insert(:serp_assessment, run: run, phrase: &1.phrase, labels: labels(%{"blog" => 10})))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(
+             view,
+             "#niche-phrases-checked-note",
+             "I read the first 10 results Google shows for the 2 searches people type most. Together they make up 90% of how often people search for this."
+           )
+
+    assert has_element?(view, "#niche-phrases #niche-phrases-#{first.id}", "guides and blogs")
+    assert has_element?(view, "#niche-phrases-other-heading", "Typed less often")
+    assert has_element?(view, "#niche-other-phrases #niche-phrases-#{rest.id}", "no ads")
+    refute has_element?(view, "#niche-other-phrases-volumes ~ th", "Who is on Google's first page")
+    refute render(view) =~ "—"
+  end
+
+  test "with only the most typed search read, its share is said in the singular", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    checked = phrase_in_niche(run, niche, %{volume: 900, cpc: nil})
+    phrase_in_niche(run, niche, %{volume: 100, cpc: nil})
+    insert(:serp_assessment, run: run, phrase: checked.phrase, labels: labels(%{"blog" => 10}))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(
+             view,
+             "#niche-phrases-checked-note",
+             "I read the first 10 results Google shows for the search people type most. That's 90% of how often people search for this."
+           )
+  end
+
+  test "when every search was read there is one group and no share", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    phrases = Enum.map([400, 200], &phrase_in_niche(run, niche, %{volume: &1, cpc: nil}))
+    Enum.each(phrases, &insert(:serp_assessment, run: run, phrase: &1.phrase, labels: labels(%{"blog" => 10})))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(
+             view,
+             "#niche-phrases-checked-note",
+             "I read the first 10 results Google shows for each of these searches."
+           )
+
+    refute has_element?(view, "#niche-phrases-checked-note", "%")
+    refute has_element?(view, "#niche-phrases-other-heading")
+    refute has_element?(view, "#niche-other-phrases")
+  end
+
+  test "a page with one search, read, says so for this search", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    only = phrase_in_niche(run, niche, %{volume: 400, cpc: nil})
+    insert(:serp_assessment, run: run, phrase: only.phrase, labels: labels(%{"blog" => 10}))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(view, "#niche-phrases-checked-note", "I read the first 10 results Google shows for this search.")
+  end
+
+  test "when no search was read the table has no first-page column, no note and no second heading", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    phrase = phrase_in_niche(run, niche, %{volume: 400, cpc: nil})
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(view, "#niche-other-phrases #niche-phrases-#{phrase.id}")
+    refute has_element?(view, "#niche-phrases-checked-note")
+    refute has_element?(view, "#niche-phrases-other-heading")
+    refute has_element?(view, "#niche-evidence-phrases th", "Who is on Google's first page")
+  end
+
+  test "a search whose first 10 results were read but Google showed none says so", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    phrase = phrase_in_niche(run, niche, %{volume: 400, cpc: nil})
+    snapshot = insert(:serp_snapshot, phrase: phrase.phrase, location_code: run.location_code, results: [])
+    insert(:serp_assessment, run: run, phrase: phrase.phrase, serp_snapshot: snapshot, labels: [])
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(view, "#niche-phrases #niche-phrases-#{phrase.id}", "Google showed no results")
+  end
 
   test "the topics view lists the Niches on offer under Go, Harder and Skip with their counts, in rank order",
        %{conn: conn} do
@@ -899,21 +1078,27 @@ defmodule DirmoonWeb.ResultsLiveTest do
     phrase_in_niche(run, rejected, %{volume: skip_below + 5_000, cpc: nil})
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
-    view |> element("#view-niches", "All topics") |> render_click()
+    view |> element("#view-niches", "What people look for") |> render_click()
 
     assert_patch(view, "/app/runs/#{run.id}/results?view=topics")
     assert has_element?(view, "#view-niches[aria-current=page]")
 
-    assert has_element?(view, "#results > h1#results-headline.sr-only", "All topics")
+    assert has_element?(view, "#results > h1#results-headline.sr-only", "What people look for")
 
     assert view |> element_text("#niches-view #niches-go-count") |> String.trim() ==
-             "2 of 4 topics are easy to get onto Google's first page."
+             "2 of the 4 are easy to get onto Google's first page, the first 10 results it shows."
 
     refute has_element?(view, "#niches-view", "Yes, people search for this, but not many.")
     assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("h1") |> Enum.count() == 1
-    assert visible_label_count(view, "All topics") == 1
+    assert has_element?(view, "#view-niches[aria-current=page]", "What people look for")
+    refute has_element?(view, "#niches-view", "What people look for")
 
-    assert has_element?(view, "#results-explainer", "Each row is one topic: searches about the same thing, put together.")
+    assert has_element?(
+             view,
+             "#results-explainer",
+             "Each row is one thing people look for, with all the ways they type it put together."
+           )
+
     assert has_element?(view, "#niches-legend-direct", "Businesses like yours (hard to beat)")
 
     assert has_element?(
@@ -927,19 +1112,19 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niches-view > section:nth-of-type(1)#niches-go h2.text-app-good",
-             "Go for these · 2 topics"
+             "Go for these · 2"
            )
 
     assert has_element?(
              view,
              "#niches-view > section:nth-of-type(2)#niches-harder h2.text-app-warn",
-             "Harder to get onto Google's first page · 1 topic"
+             "Harder to get onto Google's first page · 1"
            )
 
     assert has_element?(
              view,
              "#niches-view > section:nth-of-type(3)#niches-skip h2",
-             "Skip: almost nobody searches · 1 topic"
+             "Skip: almost nobody searches · 1"
            )
 
     assert has_element?(view, "#niches-go li:nth-child(1)#niche-row-#{first_go.id}", "Nisza pierwsza testowa")
@@ -960,11 +1145,16 @@ defmodule DirmoonWeb.ResultsLiveTest do
              )
     end
 
-    view |> element("#niche-row-#{first_go.id}-open", "Open topic") |> render_click()
+    view |> element("#niche-row-#{first_go.id}-open", "Open") |> render_click()
 
     assert_patch(view, "/app/runs/#{run.id}/results?niche=#{first_go.id}&view=topics")
     assert has_element?(view, "#niche-detail h1", "Nisza pierwsza testowa")
-    assert has_element?(view, ~s(#niche-breadcrumb-parent[href="/app/runs/#{run.id}/results?view=topics"]), "All topics")
+
+    assert has_element?(
+             view,
+             ~s(#niche-breadcrumb-parent[href="/app/runs/#{run.id}/results?view=topics"]),
+             "What people look for"
+           )
   end
 
   test "with only Harder and Skip topics the headline says none is easy to get onto Google's first page, above the best chance",
@@ -981,7 +1171,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niches-view #niches-go-count",
-             "0 of 3 topics are easy to get onto Google's first page."
+             "None of the 3 is easy to get onto Google's first page, the first 10 results it shows."
            )
 
     refute has_element?(view, "#niches-go")
@@ -995,17 +1185,21 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute has_element?(view, "#my-pick button, #my-pick a")
   end
 
-  test "a single topic that isn't Go makes the headline say 0 of 1 topic is easy", %{conn: conn} do
+  test "a single topic that isn't Go says it isn't easy to get onto Google's first page", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
     harder_niche(run, cut_off(:skip_below), nil)
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
 
-    assert has_element?(view, "#niches-go-count", "0 of 1 topic is easy to get onto Google's first page.")
+    assert has_element?(
+             view,
+             "#niches-go-count",
+             "It isn't easy to get onto Google's first page, the first 10 results it shows."
+           )
   end
 
-  test "one Go topic of three makes the headline say 1 of 3 topics is easy", %{conn: conn} do
+  test "one Go topic of three makes the headline say 1 of the 3 is easy", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
     go_niche(run, cut_off(:skip_below), %{})
@@ -1014,7 +1208,32 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
 
-    assert has_element?(view, "#niches-go-count", "1 of 3 topics is easy to get onto Google's first page.")
+    assert has_element?(
+             view,
+             "#niches-go-count",
+             "1 of the 3 is easy to get onto Google's first page, the first 10 results it shows."
+           )
+  end
+
+  test "the list view's opening sentence agrees for none, one or some of four, and for a single one", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    explained = "easy to get onto Google's first page, the first 10 results it shows."
+
+    for {go, total, sentence} <- [
+          {0, 4, "None of the 4 is " <> explained},
+          {1, 4, "1 of the 4 is " <> explained},
+          {2, 4, "2 of the 4 are " <> explained},
+          {0, 1, "It isn't " <> explained},
+          {1, 1, "It is " <> explained}
+        ] do
+      run = awaiting_choice_run(scope)
+      Enum.each(1..go//1, fn _number -> go_niche(run, cut_off(:skip_below), %{}) end)
+      Enum.each(1..(total - go)//1, fn _number -> harder_niche(run, cut_off(:skip_below), nil) end)
+
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
+
+      assert view |> element_text("#niches-go-count") |> String.trim() == sentence
+    end
   end
 
   test "a Harder row whose first page wasn't checked leaves its advice label out, a checked one keeps it",
@@ -1251,9 +1470,9 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
 
-    assert has_element?(view, "#results-headline.sr-only", "All topics")
+    assert has_element?(view, "#results-headline.sr-only", "What people look for")
     refute has_element?(view, "#niches-go-count")
-    assert has_element?(view, "#niches-empty", "No topic left.")
+    assert has_element?(view, "#niches-empty", "Nothing is left to choose from.")
     refute has_element?(view, "#niches-legend")
     refute has_element?(view, "#results-explainer")
     refute has_element?(view, "#my-pick")
@@ -1295,19 +1514,19 @@ defmodule DirmoonWeb.ResultsLiveTest do
     view |> element("#view-phrases") |> render_click()
 
     assert_patch(view, "/app/runs/#{run.id}/results?view=phrases")
-    assert has_element?(view, "#results > h1#results-headline.sr-only", "All searches")
+    assert has_element?(view, "#results > h1#results-headline.sr-only", "What they type")
     assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("h1") |> Enum.count() == 1
 
     assert view |> element_text("#results-explainer") |> String.trim() ==
              "What people type into Google, how many times a month, and the ad click price."
 
-    assert visible_label_count(view, "All searches") == 1
+    assert visible_label_count(view, "What they type") == 1
     assert has_element?(view, "#view-phrases[aria-current=page] [data-part=count]", "1")
     assert has_element?(view, "#view-rejected [data-part=count]", "1")
     assert has_element?(view, "#view-niches [data-part=count]", "1")
     assert has_element?(view, "#phrases-#{kept.id}", kept.phrase.phrase)
-    assert has_element?(view, "#phrases-#{kept.id}", "Topic: Nisza widoku fraz")
-    assert has_element?(view, "#phrases-#{kept.id}", "typed 4,321 times a month · ad click price $0.65")
+    assert has_element?(view, "#phrases-#{kept.id}", "Part of “Nisza widoku fraz”")
+    assert has_element?(view, "#phrases-#{kept.id}", "typed 4,321 times a month · ad click price: $0.65")
     refute has_element?(view, "#phrases-#{rejected.id}")
     refute has_element?(view, "#answer")
   end
@@ -1329,8 +1548,67 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute render(view) =~ "Each with the reason I didn&#39;t use it."
     refute render(view) =~ "Each with the reason I didn't use it."
     assert visible_label_count(view, "Searches I left out") == 1
-    assert has_element?(view, "#rejected-phrases-#{rejected.id}", rejected.phrase.phrase)
-    assert has_element?(view, "#rejected-phrases-#{rejected.id}", "poza ofertą testową")
+    assert has_element?(view, "#left-out-reason-0-toggle[aria-expanded=false]", "poza ofertą testową")
+    refute has_element?(view, "#rejected-phrases-#{rejected.id}")
+
+    view |> element("#left-out-reason-0-toggle") |> render_click()
+
+    assert has_element?(view, "#left-out-reason-0-toggle[aria-expanded=true]")
+    assert has_element?(view, "#left-out-reason-0-searches #rejected-phrases-#{rejected.id}", rejected.phrase.phrase)
+
+    view |> element("#left-out-reason-0-toggle") |> render_click()
+
+    refute has_element?(view, "#rejected-phrases-#{rejected.id}")
+  end
+
+  test "\"Searches I left out\" counts and lists only searches I read and left out, one row per reason, the largest first",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche_with_search(run: run)
+
+    named =
+      Enum.map(1..3, fn _number ->
+        insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Looks for a named roastery.")
+      end)
+
+    insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Another country.")
+    insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Google can't count searches with a symbol like ™")
+
+    hidden =
+      Enum.map(
+        [Rejection.beyond_limit(), Rejection.spelling_variant("kawa"), Rejection.close_variant("kawa")],
+        &insert(:run_phrase, run: run, status: :rejected, rejection_reason: &1)
+      )
+
+    {:ok, view, html} = live(conn, ~p"/app/runs/#{run}/results?view=rejected")
+
+    assert has_element?(view, "#view-rejected [data-part=count]", "5")
+    assert has_element?(view, "#left-out-reason-0", "Looks for a named roastery.")
+    assert has_element?(view, "#left-out-reason-0 [data-part=count]", "3")
+    assert has_element?(view, "#left-out-reason-1 [data-part=count]", "1")
+    assert has_element?(view, "#left-out-reason-2 [data-part=count]", "1")
+    assert has_element?(view, "#left-out-reasons", "Google can't count these searches")
+    refute has_element?(view, "#left-out-reason-3")
+    # The Niche's detail
+    refute html =~ "beyond the number of searches"
+
+    view |> element("#left-out-reason-0-toggle") |> render_click()
+
+    for run_phrase <- named, do: assert(has_element?(view, "#rejected-phrases-#{run_phrase.id}"))
+    for run_phrase <- hidden, do: refute(has_element?(view, "#rejected-phrases-#{run_phrase.id}"))
+  end
+
+  test "\"Searches I left out\" with nothing left out says so", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche_with_search(run: run)
+    insert(:run_phrase, run: run, status: :rejected, rejection_reason: Rejection.beyond_limit())
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=rejected")
+
+    assert has_element?(view, "#view-rejected [data-part=count]", "0")
+    assert has_element?(view, "#left-out-empty", "I left no search out.")
   end
 
   test "a topic whose only search was left out because its first page couldn't be read disappears, the search is listed with that reason",
@@ -1344,7 +1622,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
       insert(:run_phrase,
         run: run,
         status: :rejected,
-        rejection_reason: "Google's first page couldn't be read for this search"
+        rejection_reason: "I couldn't read the first 10 results Google shows for this search"
       )
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
@@ -1353,9 +1631,10 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute has_element?(view, "#niche-row-#{emptied.id}")
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=rejected")
+    view |> element("#left-out-reason-0-toggle") |> render_click()
 
     assert has_element?(view, "#rejected-phrases-#{left_out.id}", left_out.phrase.phrase)
-    assert has_element?(view, "#rejected-phrases-#{left_out.id}", "Google's first page couldn't be read for this search")
+    assert has_element?(view, "#left-out-reason-0", "I couldn't read the first 10 results Google shows for this search")
   end
 
   test "more kept Phrases than the list shows say how many are shown", %{conn: conn} do
@@ -1368,7 +1647,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#results", "Showing the first 500 of 501.")
   end
 
-  test "a kept Phrase without a Volume shows dashes for its Volume and CPC", %{conn: conn} do
+  test "a kept Phrase without a Volume says its Volume is too few to measure and it has no ads", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
     unmeasured = insert(:run_phrase, run: run)
@@ -1383,11 +1662,14 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=phrases")
 
-    assert has_element?(view, "#phrases-#{unmeasured.id}", "typed — times a month · ad click price —")
-    assert has_element?(view, "#phrases-#{measured_without_volume.id}", "typed — times a month · ad click price —")
-  end
+    assert has_element?(view, "#phrases-#{unmeasured.id}", "too few searches to measure · ad click price: no ads")
 
-  # The Niche's detail
+    assert has_element?(
+             view,
+             "#phrases-#{measured_without_volume.id}",
+             "too few searches to measure · ad click price: no ads"
+           )
+  end
 
   test "the opened Niche shows its decision card, then the evidence in three closed rows, then the quiet link to remove it",
        %{conn: conn} do
@@ -1419,7 +1701,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niche-verdict",
-             "People in Płock search for this about #{city_demand} times a month, and most of Google's first page is " <>
+             "People in Płock search for this about #{city_demand} times a month, and most of Google's first page (the first 10 results it shows) is " <>
                "guides, blogs, forums and business directories, not businesses like yours. A good page can get onto it."
            )
 
@@ -1484,7 +1766,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
            )
 
     refute has_element?(view, "#niche-phrases-#{unchecked.id} [data-part=sites]")
-    assert has_element?(view, "#niche-phrases-#{unchecked.id}", "—")
+    assert has_element?(view, "#niche-other-phrases #niche-phrases-#{unchecked.id}")
   end
 
   test "near-identical searches count once in the Demand but are all in the table of searches", %{conn: conn} do
@@ -1529,7 +1811,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              view,
              "#niche-verdict",
              "People in Poland search for this about #{Format.integer(demand)} times a month, " <>
-               "but 7 of the 10 results on Google's first page are businesses like yours. Getting onto it will be hard and slow."
+               "but 7 of the 10 results on Google's first page (the first 10 results it shows) are businesses like yours. Getting onto it will be hard and slow."
            )
 
     assert has_element?(view, "#niche-fact-first-page [data-part=value]", "7 of 10 results")
@@ -1700,7 +1982,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              view,
              "#niche-verdict",
              "People in Poland search for this about #{Format.integer(demand)} times a month, but I haven't checked " <>
-               "who is on Google's first page, so I can't tell how hard it is to get onto it."
+               "who is on Google's first page (the first 10 results it shows), so I can't tell how hard it is to get onto it."
            )
 
     assert has_element?(view, "#niche-fact-first-page [data-part=value]", "Not checked")
@@ -1728,8 +2010,8 @@ defmodule DirmoonWeb.ResultsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
 
     assert has_element?(view, "#niche-detail")
-    assert has_element?(view, "#niche-phrases-volumes[colspan='1']")
-    refute has_element?(view, "#niche-phrases-city")
+    assert has_element?(view, "#niche-other-phrases-volumes[colspan='1']")
+    refute has_element?(view, "#niche-other-phrases-city")
   end
 
   test "a New Idea run without a season or an ad click price has two facts and no position column", %{conn: conn} do
@@ -1759,7 +2041,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     assert has_element?(view, "#niche-fact-position [data-part=note]", "is your site's best position on Google")
     assert has_element?(view, "#niche-fact-position [data-part=value]", "13.7")
-    assert has_element?(view, "#niche-phrases-position", "Your position")
+    assert has_element?(view, "#niche-other-phrases-position", "Your position")
     assert has_element?(view, "#niche-phrases-#{ranked.id}", "13.7")
     assert has_element?(view, "#app-status #run-domain", "strona-testowa.pl")
   end
@@ -1844,7 +2126,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              view,
              "#niche-verdict",
              "People in Poland search for this about #{Format.integer(demand)} times a month, " <>
-               "but 3 of the 10 results on Google's first page are businesses like yours. Getting onto it is possible, but not at once."
+               "but 3 of the 10 results on Google's first page (the first 10 results it shows) are businesses like yours. Getting onto it is possible, but not at once."
            )
   end
 
@@ -1867,7 +2149,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niche-verdict",
-             "People in Poland search for this about #{Format.integer(demand)} times a month, and Google's first page " <>
+             "People in Poland search for this about #{Format.integer(demand)} times a month, and Google's first page (the first 10 results it shows) " <>
                "shows no results for these searches. A good page can get onto it."
            )
 
@@ -1981,6 +2263,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
            ],
            "The businesses like yours on it: d-konkurent.example, a-konkurent.example, b-konkurent.example and 2 more."}
         ] do
+      # Existing Site
       run = awaiting_choice_run(scope)
       niche = insert(:niche, run: run)
 
@@ -2078,8 +2361,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#niche-detail[data-niche-id='#{second.id}'] #niche-evidence-phrases:not([open])")
   end
 
-  # Existing Site
-
   test "an Existing Site run's views lead to \"Your site\"", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope, %{mode: :existing_site, domain: "strona-testowa.pl"})
@@ -2139,7 +2420,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: without_page.id]}")
 
-    assert has_element?(view, "#niche-site-page.break-words", "No page yet: your site has no page about this topic.")
+    assert has_element?(view, "#niche-site-page.break-words", "No page yet: your site has no page about this.")
     refute has_element?(view, "#niche-site-page.break-all")
     refute has_element?(view, "#niche-site-page .break-all")
   end
@@ -2341,6 +2622,8 @@ defmodule DirmoonWeb.ResultsLiveTest do
     run = awaiting_choice_run(scope)
     go_niche(run, cut_off(:skip_below), %{})
 
+    # Rejecting and choosing, both gone
+
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
     assert has_element?(view, "#start-here")
@@ -2450,11 +2733,9 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     assert has_element?(view, "#phrases-#{quick_win.id}", "your site's position 9.0")
     assert has_element?(view, "#phrases-#{quick_win.id}-quick-win", "quick win")
-    assert has_element?(view, "#phrases-#{unranked.id}", "your site's position —")
+    assert has_element?(view, "#phrases-#{unranked.id}", "your site doesn't show up")
     refute has_element?(view, "#phrases-#{unranked.id}-quick-win")
   end
-
-  # Rejecting and choosing, both gone
 
   test "a crafted choose or reject event does nothing on any view or run: no page, no job, no navigation", %{
     conn: conn
@@ -2462,6 +2743,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     ready = awaiting_choice_run(scope)
     niche = go_niche(ready, cut_off(:skip_below), %{})
+    # Before Step 7, live updates and access
     stopped = awaiting_choice_run(scope, %{status: :stopped})
     stopped_niche = go_niche(stopped, cut_off(:skip_below), %{})
     before_step_7 = 1..4 |> Map.new(&{&1, :done}) |> Map.put(5, :running) |> build_run_steps()
@@ -2531,7 +2813,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     second = phrase_in_niche(run, niche, %{volume: cut_off(:skip_below) + 200, cpc: nil})
     direct_competitors_on_first_page(run, first, ["konkurent-testowy.example"])
     insert(:serp_assessment, run: run, phrase: second.phrase, labels: labels(%{"blog" => 10}))
-    more = Enum.map(1..9, &phrase_in_niche(run, niche, %{volume: &1, cpc: nil}))
+    more = Enum.map(1..11, &phrase_in_niche(run, niche, %{volume: &1, cpc: nil}))
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
@@ -2582,8 +2864,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
     end
   end
 
-  # Before Step 7, live updates and access
-
   test "before Step 7 has finished the Phrases so far show without an answer or a Niche", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     statuses = 1..4 |> Map.new(&{&1, :done}) |> Map.put(5, :running)
@@ -2593,15 +2873,15 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[view: "answer", niche: niche.id]}")
 
-    assert has_element?(view, "#results > h1#results-headline.sr-only", "All searches")
+    assert has_element?(view, "#results > h1#results-headline.sr-only", "What they type")
     assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("h1") |> Enum.count() == 1
-    assert visible_label_count(view, "All searches") == 1
-    assert has_element?(view, "#results-not-ready", "The topics are still taking shape.")
+    assert visible_label_count(view, "What they type") == 1
+    assert has_element?(view, "#results-not-ready", "The answer is still taking shape.")
 
     assert has_element?(
              view,
              "#results-not-ready",
-             "The answer and the topics will show up here when I finish sorting them."
+             "The answer and what people look for will show up here once the research is done."
            )
 
     refute has_element?(view, "#results-not-ready", ~r/step \d/i)
@@ -2623,6 +2903,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute has_element?(view, "#results-explainer")
     refute has_element?(view, "#answer")
     refute has_element?(view, "#start-here")
+    # Competitor prices
     refute has_element?(view, "#niche-detail")
   end
 
@@ -2745,8 +3026,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     assert has_element?(view, "#app-main #results #start-here[data-niche-id='#{niche.id}']")
   end
-
-  # Competitor prices
 
   test "a Niche with direct competitors on Google's first page offers to check their prices", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
@@ -2977,7 +3256,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     view |> element("#check-prices") |> render_click()
 
-    assert has_element?(view, "#flash-error", "Topic not found")
+    assert has_element?(view, "#flash-error", "Not found")
   end
 
   test "asking for prices while the results are being redone waits for them", %{conn: conn} do
@@ -3122,7 +3401,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#page-comparison-site[data-state=no_page] [data-part=message]",
-             ~r/^\s*You have no page for this topic yet\.\s*$/
+             ~r/^\s*You have no page about this yet\.\s*$/
            )
 
     assert has_element?(view, "#page-comparison-site [data-part=linking-sites]", "0")
@@ -3136,7 +3415,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
           {nil, "no_scan", "I haven't read your site"},
           {%{status: :scanning, facts: %{}}, "scanning", "I'm still reading your site."},
           {%{status: :failed, facts: %{}}, "failed", "I couldn't read your site"},
-          {%{status: :done, facts: %{}}, "not_matched", "I haven't matched your pages to the topics yet."},
+          {%{status: :done, facts: %{}}, "not_matched", "I haven't matched your pages to what people look for yet."},
           {%{status: :done, facts: %{"matching" => %{"done" => false, "reason" => "failed"}}}, "not_matched",
            "I haven't matched"}
         ] do
@@ -3157,6 +3436,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     site_scan = insert(:site_scan, run: run, status: :scanning, facts: %{})
     read_competitor_page(run, niche)
 
+    # Research Caps
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
     assert has_element?(view, "#page-comparison-site[data-state=scanning]")
 
@@ -3195,8 +3475,9 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
 
+    # No page plans
     assert has_element?(view, "#page-comparison-site [data-part=address]", "https://strona-testowa.pl/pierwsza")
-    assert has_element?(view, "#page-comparison-site [data-part=note]", "1 of 2 pages about this topic")
+    assert has_element?(view, "#page-comparison-site [data-part=note]", "1 of 2 pages about this")
     assert has_element?(view, "#page-comparison-site [data-part=words]", "300")
     assert has_element?(view, "#page-comparison-site [data-part=headings]", "—")
   end
@@ -3302,8 +3583,6 @@ defmodule DirmoonWeb.ResultsLiveTest do
            )
   end
 
-  # Research Caps
-
   test "at the research's price check cap a topic's failed check still runs again", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
@@ -3334,14 +3613,12 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#flash-error",
-             "This research's #{price_checks} competitor price checks are used, so I can't check another topic"
+             "This research's #{price_checks} competitor price checks are used, so I can't check another one"
            )
 
     assert Repo.get_by(PriceCheck, cluster_id: niche.id) == nil
     refute_enqueued(worker: CheckCompetitorPrices)
   end
-
-  # No page plans
 
   test "no results view says brief, page plan or choose, with or without a stored page", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
@@ -3388,6 +3665,60 @@ defmodule DirmoonWeb.ResultsLiveTest do
         refute has_element?(view, "a[href^='/app/pages']")
         refute visible_text(view) =~ ~r/page plans?|\bbriefs?\b|choose/i
       end
+    end
+  end
+
+  test "a Niche's page reads neither long list, whichever view it was opened from, while the views that show them read them",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = go_niche(run, cut_off(:skip_below) + 40, %{name: "Nisza z listami"})
+    insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Looks for a named roastery.")
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run.id}/results")
+
+    assert list_reads(view, ~p"/app/runs/#{run.id}/results?view=phrases&niche=#{niche.id}") == []
+    assert list_reads(view, ~p"/app/runs/#{run.id}/results?view=rejected&niche=#{niche.id}") == []
+    assert list_reads(view, ~p"/app/runs/#{run.id}/results?view=phrases") == [:kept_rows]
+    assert list_reads(view, ~p"/app/runs/#{run.id}/results?view=rejected") == [:left_out_reasons]
+  end
+
+  defp list_reads(view, path) do
+    test_pid = self()
+    handler = "list-reads-#{inspect(test_pid)}"
+    run_phrases_table = Dirmoon.Phrases.RunPhrase.__schema__(:source)
+
+    :telemetry.attach(
+      handler,
+      [:dirmoon, :repo, :query],
+      fn _event, _measurements, metadata, view_pid ->
+        if self() == view_pid, do: send(test_pid, {:list_read, metadata})
+      end,
+      view.pid
+    )
+
+    render_patch(view, path)
+    :telemetry.detach(handler)
+    run_phrases_table |> received_list_reads([]) |> Enum.reverse()
+  end
+
+  defp received_list_reads(run_phrases_table, reads) do
+    receive do
+      {:list_read, %{source: ^run_phrases_table, query: ~s(SELECT r0."id") <> _rest = query, params: params}} ->
+        received_list_reads(run_phrases_table, list_read(query, params) ++ reads)
+
+      {:list_read, _other_query} ->
+        received_list_reads(run_phrases_table, reads)
+    after
+      0 -> reads
+    end
+  end
+
+  defp list_read(query, params) do
+    cond do
+      query =~ ~s("cluster_id" = $) -> []
+      "kept" in params -> [:kept_rows]
+      "rejected" in params -> [:left_out_reasons]
+      true -> []
     end
   end
 
@@ -3476,7 +3807,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("#niche-phrases > [id^=niche-phrases-]:not(#niche-phrases-empty)")
+    |> LazyHTML.query("#niche-phrases > [id^=niche-phrases-], #niche-other-phrases > [id^=niche-phrases-]")
     |> LazyHTML.attribute("id")
   end
 

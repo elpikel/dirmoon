@@ -2,8 +2,10 @@ defmodule Dirmoon.PhrasesTest do
   use Dirmoon.DataCase, async: true
 
   alias Dirmoon.Phrases
+  alias Dirmoon.Phrases.Countable
   alias Dirmoon.Phrases.Metrics
   alias Dirmoon.Phrases.Phrase
+  alias Dirmoon.Phrases.Rejection
   alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Research.Run
 
@@ -688,14 +690,80 @@ defmodule Dirmoon.PhrasesTest do
     assert kept_id == kept.id
   end
 
-  test "a run's Phrases are counted as kept and rejected" do
+  test "a run's Phrases are counted as kept and as read and left out, without the ones never read or sent as another form" do
     run = insert(:run)
     insert_list(2, :run_phrase, run: run)
     insert(:run_phrase, run: run, status: :rejected, rejection_reason: "poza ofertą")
+
+    for reason <- [Rejection.beyond_limit(), Rejection.spelling_variant("kawa"), Rejection.close_variant("kawa")] do
+      insert(:run_phrase, run: run, status: :rejected, rejection_reason: reason)
+    end
+
     insert(:run_phrase)
 
-    assert Phrases.count_by_status(run) == %{kept: 2, rejected: 1}
-    assert Phrases.count_by_status(insert(:run)) == %{kept: 0, rejected: 0}
+    assert Phrases.count_kept_and_left_out(run) == %{kept: 2, left_out: 1}
+    assert Phrases.count_kept_and_left_out(insert(:run)) == %{kept: 0, left_out: 0}
+  end
+
+  test "an earlier run's reason for a first page that couldn't be read is listed in today's words" do
+    run = insert(:run)
+
+    earlier =
+      insert(:run_phrase,
+        run: run,
+        status: :rejected,
+        rejection_reason: "Google's first page couldn't be read for this search"
+      )
+
+    today =
+      insert(:run_phrase,
+        run: run,
+        status: :rejected,
+        rejection_reason: Dirmoon.Competition.Check.unreadable_first_page_reason()
+      )
+
+    assert [%{reason: "I couldn't read the first 10 results Google shows for this search", run_phrases: run_phrases}] =
+             Phrases.left_out_by_reason(run)
+
+    assert run_phrases |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort([earlier.id, today.id])
+  end
+
+  test "the Phrases left out are grouped by reason, the largest group first, Google's counting reasons as one" do
+    run = insert(:run)
+
+    named =
+      Enum.map(1..3, fn _number ->
+        insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Looks for a named roastery.")
+      end)
+
+    other = insert(:run_phrase, run: run, status: :rejected, rejection_reason: "Another country.")
+
+    symbol =
+      insert(:run_phrase,
+        run: run,
+        status: :rejected,
+        rejection_reason: "Google can't count searches with a symbol like ™"
+      )
+
+    long =
+      insert(:run_phrase,
+        run: run,
+        status: :rejected,
+        rejection_reason: "Google can't count searches longer than 10 words"
+      )
+
+    refused = insert(:run_phrase, run: run, status: :rejected, rejection_reason: Countable.refused_reason())
+    insert(:run_phrase, run: run, status: :rejected, rejection_reason: Rejection.beyond_limit())
+
+    assert [
+             %{reason: "Google can't count these searches", run_phrases: counted},
+             %{reason: "Looks for a named roastery.", run_phrases: roasteries},
+             %{reason: "Another country.", run_phrases: [%RunPhrase{id: other_id}]}
+           ] = Phrases.left_out_by_reason(run)
+
+    assert counted |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort([symbol.id, long.id, refused.id])
+    assert roasteries |> Enum.map(& &1.id) |> Enum.sort() == named |> Enum.map(& &1.id) |> Enum.sort()
+    assert other_id == other.id
   end
 
   test "a whole-world run is judged worldwide on its worldwide Metrics, never on a country's" do

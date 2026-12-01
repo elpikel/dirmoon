@@ -31,7 +31,7 @@ defmodule DirmoonWeb.SiteScanAdvice do
   @level_labels %{problem: "Fix this", warning: "Worth improving", good: "Fine", not_checked: "Not checked"}
 
   @page_forms %{one: "page", other: "pages"}
-  @niche_forms %{one: "topic", other: "topics"}
+  @worth_forms %{one: "thing worth going after", other: "things worth going after"}
   @phrase_forms %{one: "search", other: "searches"}
   @thing_forms %{one: "thing", other: "things"}
   @link_forms %{one: "link", other: "links"}
@@ -447,13 +447,13 @@ defmodule DirmoonWeb.SiteScanAdvice do
     do: sentences("Every image has a description.", "Google and people who can't see the images know what they show.")
 
   defp advice(:niche_matching, :not_checked, %{figures: figures}),
-    do: sentences("I haven't matched your pages to the topics yet.", matching_reason(figures[:reason]))
+    do: sentences("I haven't matched your pages to what people look for yet.", matching_reason(figures[:reason]))
 
   defp advice(:niches_without_page, :problem, %{figures: figures}) do
     niche_count = count(figures[:niche_count])
 
     sentences(
-      "#{capitalised(counted(niche_count, @niche_forms))} worth going after #{agree(niche_count, "has", "have")} no page on your site.",
+      "Your site has no page yet for #{counted(niche_count, @worth_forms)}.",
       "People search for #{agree(niche_count, "it", "these")}, but no page of yours is about #{agree(niche_count, "it", "them")}, so Google has nothing of yours to show for #{agree(niche_count, "it", "them")}#{named(niche_names(figures[:niches]))}.",
       "Add a page about #{agree(niche_count, "it", "each of them")} to your site."
     )
@@ -463,7 +463,7 @@ defmodule DirmoonWeb.SiteScanAdvice do
     niche_count = count(figures[:niche_count])
 
     sentences(
-      "#{capitalised(counted(niche_count, @niche_forms))} worth going after already #{agree(niche_count, "has", "have")} a page.",
+      "Your site already has a page for #{counted(niche_count, @worth_forms)}.",
       "Your site has a page about #{agree(niche_count, "it", "each of these")}, so Google has something of yours to show when people search for #{agree(niche_count, "it", "them")}."
     )
   end
@@ -477,28 +477,28 @@ defmodule DirmoonWeb.SiteScanAdvice do
       )
 
   defp advice(:several_pages_for_one_niche, :good, _finding),
-    do: sentences("No topic is split over several pages.", "Each topic your pages cover has one page about it.")
+    do: sentences("Nothing is split over several pages.", "Your site has one page for each thing it covers.")
 
   defp advice(:pages_answering_no_phrase, :warning, %{count: count}),
     do:
       sentences(
-        "#{capitalised(pages(count))} #{agree(count, "matches", "match")} none of the topics in this research.",
-        "#{agree(count, "This page isn't", "These pages aren't")} about any topic I found for this research, and #{agree(count, "it doesn't", "they don't")} show up on Google for any of the searches I checked. #{agree(count, "It", "They")} may still serve another purpose, such as helping visitors already on your site.",
+        "#{capitalised(pages(count))} #{agree(count, "isn't", "aren't")} about anything people look for.",
+        "#{agree(count, "This page isn't", "These pages aren't")} about anything I found people looking for in this research, and #{agree(count, "it doesn't", "they don't")} show up on Google for any of the searches I checked. #{agree(count, "It", "They")} may still serve another purpose, such as helping visitors already on your site.",
         "If #{agree(count, "it", "they")} should bring visits from Google, make #{agree(count, "it", "them")} about something people search for."
       )
 
   defp advice(:pages_answering_no_phrase, :good, _finding),
     do:
       sentences(
-        "Every page matches a topic or a search.",
-        "Each page is about a topic in this research or shows up on Google for a search I checked."
+        "Each of your pages is about something people look for, or shows up for a search.",
+        "Each page is about something people look for in this research or shows up on Google for a search I checked."
       )
 
   defp advice(:close_to_first_page, :warning, %{figures: figures}) do
     phrase_count = count(figures[:phrase_count])
 
     sentences(
-      "#{capitalised(counted(phrase_count, @phrase_forms))} #{agree(phrase_count, "has", "have")} you just past Google's first page.",
+      "For #{counted(phrase_count, @phrase_forms)} your site is just past Google's first page, the first 10 results it shows.",
       "For #{agree(phrase_count, "this search", "these searches")} your site is at position 11 to 20, on Google's second page, where few people look. Improving the page that shows up is the usual way to move up, though nothing guarantees it.",
       "Make that page more useful to the people who type #{agree(phrase_count, "it", "those searches")}. Add text about what they want, give it a clear title and link to it from your other pages."
     )
@@ -795,14 +795,16 @@ defmodule DirmoonWeb.SiteScanAdvice do
 
   defp not_checked_reason(_failed, what), do: "I asked for #{what}, but the request failed. #{@next_research}"
 
-  defp matching_reason("not_ready"),
-    do: "I'll do it once I've read your site and finished putting the searches into topics."
+  defp matching_reason("not_ready"), do: "I'll do it once I've read your site and finished putting the searches together."
 
   defp matching_reason("not_in_demo_data"),
-    do: "This research runs on test data, so I don't present an invented match between your pages and topics."
+    do:
+      "This research runs on test data, so I don't present an invented match between your pages and what people look for."
 
-  defp matching_reason("not_configured"), do: "The AI service I use to match pages to topics isn't connected here."
-  defp matching_reason(_failed), do: "I tried to match your pages to the topics, but it failed."
+  defp matching_reason("not_configured"),
+    do: "The AI service I use to match pages to what people look for isn't connected here."
+
+  defp matching_reason(_failed), do: "I tried to match your pages to what people look for, but it failed."
 
   defp speed_reason("not_configured"), do: "Phone speed wasn't checked: Google's speed test isn't connected here."
 
@@ -871,10 +873,10 @@ defmodule DirmoonWeb.SiteScanAdvice do
 
   defp indexed_compared(_indexed, _read), do: "Google's count is rough, but it isn't far from that."
 
-  defp split_niches([]), do: "Some topics have more than one page"
+  defp split_niches([]), do: "Your site has more than one page for some of the things people look for"
 
   defp split_niches(names),
-    do: "#{counted(length(names), @niche_forms)} #{agree(length(names), "has", "have")} more than one page"
+    do: "Your site has more than one page for #{Format.integer(length(names))} of the things people look for"
 
   defp structured_data_kinds([]), do: ""
   defp structured_data_kinds(types), do: " I found these kinds#{named(types)}."

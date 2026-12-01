@@ -77,10 +77,10 @@ defmodule DirmoonWeb.RunDisplayTest do
 
   test "a whole-world run's note names the country its first pages are read from; a country run has none" do
     assert RunDisplay.whole_world_note(build(:whole_world_run, first_page_country_name: "United States")) ==
-             "Searches are counted worldwide. Google's first page is the one people in the United States see."
+             "Searches are counted worldwide. The first 10 results Google shows are the ones people in the United States see."
 
     assert RunDisplay.whole_world_note(build(:whole_world_run, first_page_country_name: "Poland")) ==
-             "Searches are counted worldwide. Google's first page is the one people in Poland see."
+             "Searches are counted worldwide. The first 10 results Google shows are the ones people in Poland see."
 
     assert RunDisplay.whole_world_note(build(:run)) == nil
   end
@@ -157,5 +157,15 @@ defmodule DirmoonWeb.RunDisplayTest do
     run = insert(:run, status: :failed, steps: build_run_steps(%{1 => :done, 2 => :failed}))
 
     assert RunDisplay.path(run) == "/app/runs/#{run.id}"
+  end
+
+  test "the first mention of Google's first page says what it is, once, and other text is left alone" do
+    assert RunDisplay.explain_first_page("Most of Google's first page is blogs; Google's first page changes.") ==
+             "Most of Google's first page (the first 10 results it shows) is blogs; Google's first page changes."
+
+    assert RunDisplay.explain_first_page("Almost nobody searches for it.") == "Almost nobody searches for it."
+
+    assert RunDisplay.explain_first_page("Of 20 results on Google's first pages: 12 are blogs.") ==
+             "Of 20 results on Google's first pages: 12 are blogs."
   end
 end

@@ -76,7 +76,12 @@ defmodule DirmoonWeb.Results.NicheDetail do
   attr :run, Run, required: true
   attr :summary, :map, required: true, doc: "the Niche's summary (`Dirmoon.Niches.list_summaries/1`)"
   attr :detail, :map, required: true, doc: "`Dirmoon.Niches.niche_detail/3`"
-  attr :niche_phrases, :any, required: true, doc: "the stream of `DirmoonWeb.Results.NicheEvidence.phrase_rows/2`"
+
+  attr :niche_phrases, :any,
+    required: true,
+    doc: "the stream of the checked rows of `DirmoonWeb.Results.NicheEvidence.phrase_rows/2`"
+
+  attr :other_niche_phrases, :any, required: true, doc: "the stream of its other rows"
   attr :show_all_niche_phrases, :boolean, required: true
   attr :price_check, PriceCheck, default: nil
   attr :competitor_page_count, :integer, required: true
@@ -95,13 +100,19 @@ defmodule DirmoonWeb.Results.NicheDetail do
   def detail(assigns) do
     %{summary: summary, run: run, detail: detail} = assigns
     extra_fact = most_useful_fact(%{summary: summary, detail: detail, run: run, site_page: assigns.site_page})
+    plain_verdict = NicheAdvice.verdict(summary, run)
+    explain_first_page_in = explain_first_page_in(%{heading: assigns.heading, verdict: plain_verdict, summary: summary})
+
+    verdict =
+      if explain_first_page_in == :verdict, do: RunDisplay.explain_first_page(plain_verdict), else: plain_verdict
 
     assigns =
       assign(assigns,
         advice: NicheAdvice.advice(summary, %{start_here?: assigns.start_here?}),
         label?: not (assigns.under_start_here_heading? and NicheAdvice.start_here_heading(summary).repeats_label?),
         highlighted?: assigns.under_start_here_heading? and summary.recommendation == :go,
-        verdict: NicheAdvice.verdict(summary, run),
+        verdict: verdict,
+        explain_first_page_in: explain_first_page_in,
         place_phrase: RunDisplay.place_phrase(summary.place, run),
         extra_fact: extra_fact,
         evidence_site_page: if(extra_fact.kind == :site_page, do: :unknown, else: assigns.site_page)
@@ -140,7 +151,7 @@ defmodule DirmoonWeb.Results.NicheDetail do
         >
           people search for this {@place_phrase}
         </.fact>
-        <.first_page_fact counts={@summary.first_page} />
+        <.first_page_fact counts={@summary.first_page} explain?={@explain_first_page_in == :fact} />
         <.extra_fact fact={@extra_fact} />
       </div>
     </section>
@@ -150,12 +161,14 @@ defmodule DirmoonWeb.Results.NicheDetail do
       summary={@summary}
       detail={@detail}
       niche_phrases={@niche_phrases}
+      other_niche_phrases={@other_niche_phrases}
       show_all_niche_phrases={@show_all_niche_phrases}
       price_check={@price_check}
       competitor_page_count={@competitor_page_count}
       page_comparison={@page_comparison}
       site_page={@evidence_site_page}
       rows={@evidence_rows}
+      explain_first_page?={@explain_first_page_in == :evidence}
     />
     """
   end
@@ -179,17 +192,20 @@ defmodule DirmoonWeb.Results.NicheDetail do
   end
 
   attr :counts, :map, required: true, doc: "the summary's first-page counts, nil when no Phrase was checked"
+  attr :explain?, :boolean, required: true, doc: "whether this is the page's first mention of Google's first page"
 
   defp first_page_fact(%{counts: nil} = assigns) do
     ~H"""
-    <.fact id="niche-fact-first-page" value="Not checked">who is on Google's first page</.fact>
+    <.fact id="niche-fact-first-page" value="Not checked">
+      {first_page_words("who is on Google's first page", @explain?)}
+    </.fact>
     """
   end
 
   defp first_page_fact(%{counts: %{total: 0}} = assigns) do
     ~H"""
     <.fact id="niche-fact-first-page" value="No results">
-      on Google's first page for these searches
+      {first_page_words("on Google's first page for these searches", @explain?)}
     </.fact>
     """
   end
@@ -224,7 +240,7 @@ defmodule DirmoonWeb.Results.NicheDetail do
 
   defp extra_fact(%{fact: %{kind: :position}} = assigns) do
     ~H"""
-    <.fact id="niche-fact-position" value={Figures.position_or_missing(@fact.position)}>
+    <.fact id="niche-fact-position" value={Figures.position(@fact.position)}>
       is your site's best position on Google
     </.fact>
     """
@@ -247,6 +263,19 @@ defmodule DirmoonWeb.Results.NicheDetail do
   end
 
   defp extra_fact(assigns), do: ~H""
+
+  defp explain_first_page_in(%{heading: "h2"}), do: nil
+
+  defp explain_first_page_in(%{verdict: verdict, summary: summary}) do
+    cond do
+      RunDisplay.explain_first_page(verdict) != verdict -> :verdict
+      is_nil(summary.first_page) or summary.first_page.total == 0 -> :fact
+      true -> :evidence
+    end
+  end
+
+  defp first_page_words(words, true), do: RunDisplay.explain_first_page(words)
+  defp first_page_words(words, false), do: words
 
   defp most_useful_fact(%{summary: summary, detail: detail, run: run, site_page: site_page}) do
     season = NicheAdvice.season(detail.trend)

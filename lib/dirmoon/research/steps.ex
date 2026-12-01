@@ -5,7 +5,9 @@ defmodule Dirmoon.Research.Steps do
   the previous Step on its own (Steps 1–7) or waits for the user (8).
 
   The app shows Steps 1–7 only (`shown/0`): Step 8, the Brief, can no longer
-  be started from the app, and a stored one is never shown.
+  be started from the app, and a stored one is never shown. A run shows only
+  those that apply to its Mode (`shown_for/1`), numbered by their place among
+  them (`displayed_number/2`).
   """
 
   @all_modes [:new_idea, :existing_site]
@@ -38,7 +40,7 @@ defmodule Dirmoon.Research.Steps do
     %{
       number: 4,
       key: :filter_and_group,
-      name: "Topics",
+      name: "What people look for",
       worker: Dirmoon.Workers.FilterAndGroup,
       modes: @all_modes,
       auto_chained?: true
@@ -46,7 +48,7 @@ defmodule Dirmoon.Research.Steps do
     %{
       number: 5,
       key: :competition,
-      name: "Google's first page",
+      name: "Google's first 10 results",
       worker: Dirmoon.Workers.CheckCompetition,
       modes: @all_modes,
       auto_chained?: true
@@ -63,7 +65,7 @@ defmodule Dirmoon.Research.Steps do
     %{
       number: 7,
       key: :recommendations,
-      name: "Which topics to go for",
+      name: "Which ones to go for",
       worker: Dirmoon.Workers.RecommendNiches,
       modes: @all_modes,
       auto_chained?: true
@@ -89,6 +91,25 @@ defmodule Dirmoon.Research.Steps do
 
   @doc "The Steps the app shows, 1–7."
   def shown, do: @shown_steps
+
+  @doc """
+  The Steps a customer sees for a run of `mode`: the shown Steps
+  (`shown/0`) that apply to the mode, so a New Idea run doesn't list Step 6.
+  """
+  def shown_for(mode), do: Enum.filter(@shown_steps, &applies?(&1, mode))
+
+  @doc """
+  The number a customer sees for stored Step `number` in a run of `mode`:
+  its place among `shown_for/1` (a New Idea run counts 1–6 with no gap),
+  or `nil` for a Step that run doesn't show. Stored numbers, workers and
+  the pipeline keep the stored number.
+  """
+  def displayed_number(number, mode) do
+    case Enum.find_index(shown_for(mode), &(&1.number == number)) do
+      nil -> nil
+      index -> index + 1
+    end
+  end
 
   @doc "Whether the app shows the Step with this number."
   def shown?(number), do: number in @shown_numbers

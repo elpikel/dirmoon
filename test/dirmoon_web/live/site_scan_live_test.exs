@@ -167,7 +167,7 @@ defmodule DirmoonWeb.SiteScanLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{site_scan.run}/site")
 
     assert has_element?(view, "#finding-niches_without_page[data-level=problem]")
-    assert has_element?(view, "#finding-niches_without_page-niches summary", "Show the topic")
+    assert has_element?(view, "#finding-niches_without_page-niches summary", "Show it")
 
     assert has_element?(
              view,
@@ -223,7 +223,7 @@ defmodule DirmoonWeb.SiteScanLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{site_scan.run}/site")
 
-    assert has_element?(view, "#finding-niches_without_page-niches summary", "Show the 25 topics")
+    assert has_element?(view, "#finding-niches_without_page-niches summary", "Show all 25")
     assert has_element?(view, "#finding-niches_without_page-niches [data-part=more]", "and 5 more")
     assert has_element?(view, "#finding-close_to_first_page-phrases summary", "Show the 25 searches")
     assert has_element?(view, "#finding-close_to_first_page-phrases [data-part=more]", "and 5 more")

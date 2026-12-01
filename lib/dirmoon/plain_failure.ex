@@ -24,10 +24,10 @@ defmodule Dirmoon.PlainFailure do
     no_seeds: "I couldn't turn the description into searches Google can count. #{@new_research}",
     no_real_phrases: "Google has no searches for these ideas: people don't type them into Google. #{@new_research}",
     nothing_to_sort:
-      "None of the searches I found could be counted, so there is nothing to sort into topics. #{@new_research}"
+      "None of the searches I found could be counted, so there is nothing to put together. #{@new_research}"
   }
   @retryable %{
-    no_niche: "I couldn't sort the searches into topics this time. Resume and I'll try again."
+    no_niche: "I couldn't put the searches together this time. Resume and I'll try again."
   }
   @step_reasons Map.merge(@dead_ends, @retryable)
   @plain_causes MapSet.new([@site_not_opened | Map.values(@interrupted) ++ Map.values(@step_reasons)])

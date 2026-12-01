@@ -52,20 +52,24 @@ defmodule DirmoonWeb.Results.NicheEvidence do
     forum: "Forums and question-and-answer sites. A business's page usually beats them."
   ]
   @phrase_forms %{one: "search", other: "searches"}
+  @no_holders_text Dirmoon.Competition.holders([])
   @result_forms %{one: "result", other: "results"}
   @quick_win_forms %{one: "quick win", other: "quick wins"}
   @page_forms %{one: "page", other: "pages"}
   @read_forms %{one: "page read", other: "pages read"}
 
   @doc """
-  The rows of the Niche's Phrases table from its detail
-  (`Dirmoon.Niches.niche_detail/3`): the first ten, or all of them with
-  `all?: true`. Each row names the first three sites on the Phrase's first
-  page and how many more there are.
+  The rows of the Niche's Phrases tables from its detail
+  (`Dirmoon.Niches.niche_detail/3`): every Phrase whose first page was
+  read (`checked?: true`), then the first ten of the others, or all of
+  them with `all?: true`. A checked row names the first three sites on the
+  Phrase's first page and how many more there are, or says Google showed
+  no results.
   """
   def phrase_rows(%{phrases: phrases, first_pages: first_pages}, %{all?: all?}) do
     results_by_phrase = Map.new(first_pages, &{&1.id, &1.results})
-    shown = if all?, do: phrases, else: Enum.take(phrases, @phrases_preview)
+    {checked, other} = Enum.split_with(phrases, & &1.checked?)
+    shown = if all?, do: checked ++ other, else: checked ++ Enum.take(other, @phrases_preview)
 
     Enum.map(shown, &phrase_row(&1, Map.get(results_by_phrase, &1.id, [])))
   end
@@ -88,7 +92,8 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   attr :run, Run, required: true
   attr :summary, :map, required: true, doc: "the Niche's summary (`Dirmoon.Niches.list_summaries/1`)"
   attr :detail, :map, required: true, doc: "`Dirmoon.Niches.niche_detail/3`"
-  attr :niche_phrases, :any, required: true, doc: "the stream of `phrase_rows/2`"
+  attr :niche_phrases, :any, required: true, doc: "the stream of the checked rows of `phrase_rows/2`"
+  attr :other_niche_phrases, :any, required: true, doc: "the stream of its other rows"
   attr :show_all_niche_phrases, :boolean, required: true
   attr :price_check, PriceCheck, default: nil
   attr :competitor_page_count, :integer, required: true
@@ -96,20 +101,32 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   attr :site_page, :any, required: true, doc: "the site's page for the Niche to show here, :unknown to show none"
   attr :rows, :map, required: true, doc: "which parts are open (`DirmoonWeb.Results.EvidenceRows`)"
 
+  attr :explain_first_page?, :boolean,
+    default: false,
+    doc: "whether the first-pages row's title is the page's first mention of Google's first page"
+
   @doc "The three rows of evidence, each closed until opened."
   def evidence(assigns) do
-    %{detail: %{phrases: phrases}} = assigns
+    %{detail: %{phrases: phrases} = detail} = assigns
     phrase_total = length(phrases)
+    checked_count = Enum.count(phrases, & &1.checked?)
 
     assigns =
       assign(assigns,
         phrase_total: phrase_total,
         phrase_noun: Format.plural(phrase_total, @phrase_forms),
-        preview_size: @phrases_preview
+        preview_size: @phrases_preview,
+        checked_count: checked_count,
+        other_count: phrase_total - checked_count,
+        checked_note: checked_note(%{checked: checked_count, total: phrase_total, share: Map.get(detail, :checked_share)})
       )
 
     ~H"""
-    <section id="niche-evidence" phx-hook=".ScrollIntoView" class="mt-6 flex flex-col gap-2">
+    <section
+      id="niche-evidence"
+      phx-hook=".ScrollIntoView"
+      class="mt-6 flex flex-col gap-2"
+    >
       <h2 class="m-0 text-sm font-semibold text-on-app-2">Why I say that</h2>
 
       <.row
@@ -138,9 +155,39 @@ defmodule DirmoonWeb.Results.NicheEvidence do
           class="text-sm leading-normal"
         />
         <TrendLine.line id="niche-trend" trend={@detail.trend} />
-        <.phrases_table run={@run} niche_phrases={@niche_phrases} />
+        <p :if={@phrase_total == 0} id="niche-phrases-none" class="m-0 text-sm text-on-app-muted">
+          No search is left here.
+        </p>
+        <p
+          :if={@checked_count > 0}
+          id="niche-phrases-checked-note"
+          class="m-0 text-sm leading-normal text-on-app-2"
+        >
+          {@checked_note}
+        </p>
+        <.phrases_table
+          :if={@checked_count > 0}
+          id="niche-phrases"
+          run={@run}
+          rows={@niche_phrases}
+          first_page_column?
+        />
+        <h3
+          :if={@checked_count > 0 and @other_count > 0}
+          id="niche-phrases-other-heading"
+          class="m-0 text-sm font-semibold text-on-app-2"
+        >
+          Typed less often
+        </h3>
+        <.phrases_table
+          :if={@other_count > 0}
+          id="niche-other-phrases"
+          run={@run}
+          rows={@other_niche_phrases}
+          first_page_column?={false}
+        />
         <.button
-          :if={@phrase_total > @preview_size and not @show_all_niche_phrases}
+          :if={@other_count > @preview_size and not @show_all_niche_phrases}
           id="all-phrases"
           variant="outline"
           size="large"
@@ -155,7 +202,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
         id="niche-evidence-first-pages"
         row={:first_pages}
         rows={@rows}
-        title="Who is on Google's first page today"
+        title={first_pages_title(@explain_first_page?)}
       >
         <:count>{first_pages_count(@summary.first_page)}</:count>
         <p
@@ -174,7 +221,12 @@ defmodule DirmoonWeb.Results.NicheEvidence do
         />
       </.row>
 
-      <.row id="niche-evidence-prices" row={:prices} rows={@rows} title="What competitors charge">
+      <.row
+        id="niche-evidence-prices"
+        row={:prices}
+        rows={@rows}
+        title="What competitors charge"
+      >
         <:count>{prices_count(@price_check, @competitor_page_count)}</:count>
         <.competitor_prices
           price_check={@price_check}
@@ -233,13 +285,18 @@ defmodule DirmoonWeb.Results.NicheEvidence do
     """
   end
 
+  attr :id, :string, required: true
   attr :run, Run, required: true
-  attr :niche_phrases, :any, required: true
+  attr :rows, :any, required: true, doc: "a stream of rows"
+  attr :first_page_column?, :boolean, required: true
 
   defp phrases_table(assigns) do
     ~H"""
     <div class="overflow-x-auto rounded-tile border border-app-line-strong bg-app-raised">
-      <table class="w-full border-collapse text-sm max-[859px]:min-w-[560px]">
+      <table class={[
+        "w-full border-collapse text-sm",
+        if(@first_page_column?, do: "max-[859px]:min-w-[560px]", else: "max-[859px]:min-w-[400px]")
+      ]}>
         <thead class="text-left font-mono text-[10px] uppercase tracking-[0.08em] text-on-app-muted">
           <tr>
             <th
@@ -250,7 +307,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
               Search
             </th>
             <th
-              id="niche-phrases-volumes"
+              id={"#{@id}-volumes"}
               scope="colgroup"
               colspan={if(@run.city, do: 2, else: 1)}
               class="px-2.5 pt-3 pb-1 text-right font-medium normal-case tracking-normal"
@@ -265,6 +322,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
               Ad click price
             </th>
             <th
+              :if={@first_page_column?}
               scope="col"
               rowspan="2"
               class="border-b border-app-line-strong px-4 py-3 align-bottom font-medium"
@@ -273,7 +331,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
             </th>
             <th
               :if={@run.mode == :existing_site}
-              id="niche-phrases-position"
+              id={"#{@id}-position"}
               scope="col"
               rowspan="2"
               class="border-b border-app-line-strong px-4 py-3 text-right align-bottom font-medium"
@@ -283,7 +341,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
           </tr>
           <tr>
             <th
-              id="niche-phrases-country"
+              id={"#{@id}-country"}
               scope="col"
               class="border-b border-app-line-strong px-2.5 pb-3 text-right font-medium"
             >
@@ -291,7 +349,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
             </th>
             <th
               :if={@run.city}
-              id="niche-phrases-city"
+              id={"#{@id}-city"}
               scope="col"
               class="border-b border-app-line-strong px-2.5 pb-3 text-right font-medium"
             >
@@ -299,13 +357,8 @@ defmodule DirmoonWeb.Results.NicheEvidence do
             </th>
           </tr>
         </thead>
-        <tbody id="niche-phrases" phx-update="stream">
-          <tr id="niche-phrases-empty" class="hidden only:table-row">
-            <td colspan="6" class="px-4 py-3.5 text-on-app-muted">
-              This topic has no searches left.
-            </td>
-          </tr>
-          <tr :for={{dom_id, row} <- @niche_phrases} id={dom_id}>
+        <tbody id={@id} phx-update="stream">
+          <tr :for={{dom_id, row} <- @rows} id={dom_id}>
             <td class="border-t border-app-line-strong px-4 py-3 font-medium">{row.phrase}</td>
             <td class="border-t border-app-line-strong px-2.5 py-3 text-right font-mono">
               {row.volume}
@@ -319,7 +372,10 @@ defmodule DirmoonWeb.Results.NicheEvidence do
             <td class="border-t border-app-line-strong px-2.5 py-3 text-right font-mono whitespace-nowrap">
               {row.cpc}
             </td>
-            <td class="border-t border-app-line-strong px-4 py-3 break-words text-on-app-2">
+            <td
+              :if={@first_page_column?}
+              class="border-t border-app-line-strong px-4 py-3 break-words text-on-app-2"
+            >
               <span :if={row.sites == []}>{row.holders}</span>
               <span :if={row.sites != []} class="flex flex-col gap-0.5">
                 <span data-part="sites" class="text-on-app">{Enum.join(row.sites, ", ")}</span>
@@ -576,19 +632,39 @@ defmodule DirmoonWeb.Results.NicheEvidence do
       more_sites: max(length(domains) - @sites_in_row, 0),
       id: phrase.id,
       phrase: phrase.phrase,
-      volume: Figures.integer_or_missing(phrase.volume),
-      city_volume: Figures.integer_or_missing(phrase.city_volume),
-      cpc: money_or_missing(phrase.cpc, phrase.currency),
-      holders: phrase.holders || Figures.missing(),
-      position: Figures.position_or_missing(phrase.current_position),
+      checked?: phrase.checked?,
+      volume: Figures.volume(phrase.volume),
+      city_volume: Figures.volume(phrase.city_volume),
+      cpc: Figures.click_price(phrase.cpc, phrase.currency),
+      holders: holders_words(phrase),
+      position: Figures.position(phrase.current_position),
       quick_win?: phrase.quick_win?
     }
   end
 
   defp quick_win_forms, do: @quick_win_forms
 
-  defp money_or_missing(nil, _currency), do: Figures.missing()
-  defp money_or_missing(amount, currency), do: Format.money(amount, currency)
+  defp holders_words(%{checked?: true, holders: holders}) when holders == @no_holders_text, do: "Google showed no results"
+  defp holders_words(%{holders: holders}), do: holders
+
+  defp checked_note(%{checked: total, total: total}),
+    do:
+      "I read the first 10 results Google shows for #{Format.plural(total, %{one: "this search", other: "each of these searches"})}."
+
+  defp checked_note(%{checked: checked} = counts) do
+    "I read the first 10 results Google shows for " <>
+      "#{if(checked == 1, do: "the search", else: "the #{Format.integer(checked)} searches")} people type most." <>
+      share_sentence(counts)
+  end
+
+  defp share_sentence(%{share: nil}), do: ""
+  defp share_sentence(%{checked: 1, share: share}), do: " That's #{share}% of how often people search for this."
+  defp share_sentence(%{share: share}), do: " Together they make up #{share}% of how often people search for this."
+
+  defp first_pages_title(explain?) do
+    title = "Who is on Google's first page today"
+    if explain?, do: RunDisplay.explain_first_page(title), else: title
+  end
 
   defp first_pages_count(nil), do: "not checked"
   defp first_pages_count(%{total: total}), do: "#{Format.integer(total)} #{Format.plural(total, @result_forms)}"

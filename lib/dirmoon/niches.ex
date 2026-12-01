@@ -18,6 +18,7 @@ defmodule Dirmoon.Niches do
   alias Dirmoon.Pages
   alias Dirmoon.Pages.Page
   alias Dirmoon.Phrases
+  alias Dirmoon.Phrases.Demand
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.Pipeline
@@ -60,6 +61,14 @@ defmodule Dirmoon.Niches do
 
       {:ok, %{niches: length(niches), kept: kept, rejected: rejected_by_model + omitted}}
     end)
+  end
+
+  @doc "How many Niches the run has, whatever their status."
+  def count_for_run(%Run{id: run_id}) do
+    Niche
+    |> from(as: :niche)
+    |> where([niche: niche], niche.run_id == ^run_id)
+    |> Repo.aggregate(:count)
   end
 
   @doc """
@@ -158,7 +167,11 @@ defmodule Dirmoon.Niches do
   already knows it (a summary's `place`); otherwise it is asked
   (`Dirmoon.Phrases.judged_place/1`).
 
-  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map]}], best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil, trend: [%{year:, month:, volume:}]}`.
+  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map]}], best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil, trend: [%{year:, month:, volume:}], checked_share: integer | nil}`:
+  each Phrase says whether its first page was checked (`checked?:`), and
+  `checked_share` is the percent of the Niche's Demand (counted as
+  `Dirmoon.Phrases.Demand.total/1` counts it) its checked Phrases make, nil
+  when the Niche has no Demand.
   """
   def niche_detail(%Run{id: run_id} = run, %Niche{run_id: run_id} = niche),
     do: niche_detail(run, niche, Phrases.judged_place(run))
@@ -173,9 +186,28 @@ defmodule Dirmoon.Niches do
       best_position: best_position(run_phrases),
       quick_win_count: Enum.count(run_phrases, &Phrases.quick_win?(&1.current_position)),
       page: Pages.page_for_niche(niche),
-      trend: Phrases.trend_for_niche(run, niche_id, place)
+      trend: Phrases.trend_for_niche(run, niche_id, place),
+      checked_share: checked_share(run_phrases, %{assessments: assessments, place: place})
     }
   end
+
+  defp checked_share(run_phrases, %{assessments: assessments, place: place}) do
+    all = run_phrases |> Enum.map(&place_figures(&1, place)) |> Demand.total()
+
+    checked =
+      run_phrases
+      |> Enum.filter(&Map.has_key?(assessments, &1.keyword_id))
+      |> Enum.map(&place_figures(&1, place))
+      |> Demand.total()
+
+    if all > 0, do: round(checked * 100 / all)
+  end
+
+  defp place_figures(%{city_metrics: %{} = metrics}, :city), do: metrics_figures(metrics)
+  defp place_figures(%{metrics: %{} = metrics}, place) when place in [:country, :world], do: metrics_figures(metrics)
+  defp place_figures(_run_phrase, _place), do: %{volume: nil, cpc: nil, trend: nil}
+
+  defp metrics_figures(metrics), do: %{volume: metrics.search_volume, cpc: metrics.cpc, trend: metrics.trend}
 
   @doc """
   The Demand below which a Niche of a run judged on `place` is a Skip
@@ -366,6 +398,7 @@ defmodule Dirmoon.Niches do
       cpc: run_phrase.metrics && run_phrase.metrics.cpc,
       currency: run_phrase.metrics && run_phrase.metrics.currency,
       holders: assessment && Competition.holders(assessment.labels),
+      checked?: not is_nil(assessment),
       current_position: run_phrase.current_position,
       quick_win?: Phrases.quick_win?(run_phrase.current_position)
     }

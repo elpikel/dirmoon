@@ -28,8 +28,8 @@ defmodule DirmoonWeb.Results.NichesView do
     %{recommendation: :skip, heading: "Skip: almost nobody searches", class: "text-on-app-2"}
   ]
 
-  @niche_forms %{one: "topic", other: "topics"}
   @verb_forms %{one: "is", other: "are"}
+  @first_page_explained "the first 10 results it shows"
   @time_forms %{one: "time", other: "times"}
 
   @row_columns "sm:grid sm:grid-cols-[minmax(0,2.2fr)_minmax(0,1.5fr)_minmax(0,1.7fr)_120px] sm:items-center sm:gap-5"
@@ -71,10 +71,10 @@ defmodule DirmoonWeb.Results.NichesView do
           id="results-explainer"
           class="m-0 max-w-[760px] text-[15px] leading-[1.55] text-on-app-2"
         >
-          Each row is one topic: searches about the same thing, put together. The first bar shows how many times a month people type them. The second shows who holds Google's first page today.
+          Each row is one thing people look for, with all the ways they type it put together. The first bar shows how many times a month people type them. The second shows who holds Google's first page today.
         </p>
         <p :if={@niches == []} id="niches-empty" class="m-0 text-[15px] text-on-app-muted">
-          No topic left.
+          Nothing is left to choose from.
         </p>
       </div>
 
@@ -86,10 +86,7 @@ defmodule DirmoonWeb.Results.NichesView do
         class="flex flex-col gap-2"
       >
         <h2 class={["m-0 text-lg font-bold", section.class]}>
-          {section.heading} · {length(section.niches)} {Format.plural(
-            length(section.niches),
-            niche_forms()
-          )}
+          {section.heading} · {length(section.niches)}
         </h2>
         <div class="overflow-hidden rounded-panel border border-app-line bg-app-raised">
           <div
@@ -99,7 +96,7 @@ defmodule DirmoonWeb.Results.NichesView do
               @row_columns
             ]}
           >
-            <span>Topic</span><span>Typed a month</span><span>Who is on Google's first page</span><span></span>
+            <span>Name</span><span>Typed a month</span><span>Who is on Google's first page</span><span></span>
           </div>
           <ul class="m-0 flex list-none flex-col p-0">
             <.row
@@ -185,7 +182,7 @@ defmodule DirmoonWeb.Results.NichesView do
         patch={Paths.niche(@run, @summary.niche.id)}
         class="inline-flex min-h-target-min items-center self-start text-sm font-medium text-on-app underline underline-offset-2"
       >
-        Open topic
+        Open
       </.link>
     </li>
     """
@@ -247,16 +244,17 @@ defmodule DirmoonWeb.Results.NichesView do
         do: Map.put(section, :niches, listed)
   end
 
-  defp go_count_sentence(go_count, niche_count) do
-    "#{go_count} of #{niche_count} #{Format.plural(niche_count, @niche_forms)} " <>
-      "#{Format.plural(verb_count(go_count, niche_count), @verb_forms)} easy to get onto Google's first page."
-  end
+  defp go_count_sentence(1, 1), do: "It is easy to get onto Google's first page, #{@first_page_explained}."
+  defp go_count_sentence(0, 1), do: "It isn't easy to get onto Google's first page, #{@first_page_explained}."
 
-  defp verb_count(_go_count, 1), do: 1
-  defp verb_count(go_count, _niche_count), do: go_count
+  defp go_count_sentence(0, niche_count),
+    do: "None of the #{niche_count} is easy to get onto Google's first page, #{@first_page_explained}."
+
+  defp go_count_sentence(go_count, niche_count) do
+    "#{go_count} of the #{niche_count} #{Format.plural(go_count, @verb_forms)} easy to get onto Google's first page, " <>
+      "#{@first_page_explained}."
+  end
 
   defp demand_width(_demand, 0), do: 0
   defp demand_width(demand, highest_demand), do: round(demand * 100 / highest_demand)
-
-  defp niche_forms, do: @niche_forms
 end

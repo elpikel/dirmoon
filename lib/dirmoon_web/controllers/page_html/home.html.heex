@@ -1,18 +1,41 @@
 <Layouts.landing>
   <:nav>
     <.link
+      id="sample-report-link"
+      href={~p"/sample-report"}
+      class={[
+        "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
+        analytics_event(:sample_report, place: "nav")
+      ]}
+    >
+      Sample report
+    </.link>
+    <.link
       id="pricing-link"
       href="#pricing"
-      class="inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink"
+      class={[
+        "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
+        analytics_event(:pricing, place: "nav")
+      ]}
     >
       Pricing
     </.link>
-    <.button id="sign-in-link" variant="dark" href={~p"/users/log-in"}>
+    <.button
+      id="sign-in-link"
+      variant="dark"
+      href={~p"/users/log-in"}
+      class={analytics_event(:sign_in, place: "nav")}
+    >
       Sign in
     </.button>
   </:nav>
 
-  <section id="landing-hero" class="flex flex-col items-center gap-7 text-center">
+  <section
+    id="landing-hero"
+    data-track-section="hero"
+    data-scroll-event={analytics_event_name(:scroll)}
+    class="flex flex-col items-center gap-7 text-center"
+  >
     <div aria-hidden="true" class="h-8"></div>
     <.headline size="hero">
       Validate your business idea before you
@@ -34,10 +57,24 @@
   <section id="journey" class="mt-24 flex flex-col items-center gap-12 text-center">
     <h2 class="sr-only">Should I start this business?</h2>
     <.journey id="journey-steps" />
+    <p id="journey-sample-report" class="m-0 text-[17px] text-body">
+      Want to see what you get?
+      <.link
+        id="journey-sample-report-link"
+        href={~p"/sample-report"}
+        class={[
+          "font-semibold text-ink underline decoration-accent decoration-2 underline-offset-4",
+          analytics_event(:sample_report, place: "journey")
+        ]}
+      >
+        Read a real dirmoon report
+      </.link>
+    </p>
   </section>
 
   <section
     id="pricing"
+    data-track-section="pricing"
     class="mt-24 flex scroll-mt-8 flex-col items-center gap-12 text-center"
   >
     <div id="pricing-heading" class="flex flex-col items-center gap-4">
@@ -48,6 +85,7 @@
 
   <section
     id="closing"
+    data-track-section="closing"
     class="mt-24 flex flex-col items-center gap-7 border-t border-line pt-20 text-center"
   >
     <.headline level="h2">

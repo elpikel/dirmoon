@@ -11,6 +11,8 @@ defmodule DirmoonWeb.RunDisplay do
   alias Dirmoon.Research.Run
 
   @short_description_length 48
+  @first_page "Google's first page"
+  @explained_first_page "Google's first page (the first 10 results it shows)"
   @whole_world "Whole world"
   @countries_named_with_the [
     "Bahamas",
@@ -92,13 +94,21 @@ defmodule DirmoonWeb.RunDisplay do
   def place_phrase(:world, %Run{}), do: "worldwide"
 
   @doc """
+  `text` with its first "Google's first page" saying what that is
+  ("Google's first page (the first 10 results it shows)"), for the first
+  sentence of a screen that uses the phrase; unchanged without it.
+  """
+  def explain_first_page(text) when is_binary(text),
+    do: String.replace(text, ~r/#{@first_page}(?!s)/u, @explained_first_page, global: false)
+
+  @doc """
   What a whole-world run's figures cover, said where its first pages are
   shown: searches are counted worldwide, but Google's first page is the
   one people in the run's first-page country see. Nil for a country run.
   """
   def whole_world_note(%Run{first_page_country_name: first_page_country_name} = run) do
     if Run.whole_world?(run) do
-      "Searches are counted worldwide. Google's first page is the one people in " <>
+      "Searches are counted worldwide. The first 10 results Google shows are the ones people in " <>
         "#{country_in_sentence(first_page_country_name)} see."
     end
   end

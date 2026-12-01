@@ -21,7 +21,7 @@ defmodule DirmoonWeb.Results.SitePage do
     <span id={@id} data-part="site-page" class={["min-w-0 break-words text-on-app-2", @class]}>
       <%= cond do %>
         <% is_nil(@site_page) -> %>
-          No page yet: your site has no page about this topic.
+          No page yet: your site has no page about this.
         <% @linked and WebAddress.acceptable?(@site_page) -> %>
           You have a page:
           <.link

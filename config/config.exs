@@ -56,14 +56,16 @@ config :dirmoon, Dirmoon.Mailer, adapter: Swoosh.Adapters.Local
 # page: its first pages are read as seen from this country (an ISO code from the stored country list).
 config :dirmoon, Dirmoon.Markets, first_page_country_for_world: "US"
 
-# Recommendation cut-offs: monthly searches below `skip_below` make a Niche Skip; `many_from` is where the
+# Recommendation cut-offs (and the click price bands of `Dirmoon.Niches.ClickValue`, in USD): monthly searches below `skip_below` make a Niche Skip; `many_from` is where the
 # Answer says people search for the idea. The `city_` ones apply to a run judged on its city; a whole-world
 # run is judged with the country ones (there are no separate worldwide cut-offs).
 config :dirmoon, Dirmoon.Niches,
   skip_below: 100,
   city_skip_below: 10,
   many_from: 10_000,
-  city_many_from: 1_000
+  city_many_from: 1_000,
+  click_price_little_from: "0.50",
+  click_price_worth_from: "2.00"
 
 config :dirmoon, Dirmoon.PageSpeed.HTTP, base_url: "https://www.googleapis.com", req_options: []
 config :dirmoon, Dirmoon.Repo, types: Dirmoon.Repo.PostgrexTypes

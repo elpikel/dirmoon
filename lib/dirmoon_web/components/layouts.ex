@@ -149,7 +149,7 @@ defmodule DirmoonWeb.Layouts do
 
   @doc """
   Renders the signed-out landing shell: the light dotted page under a
-  floating nav card, with the `nav` slot on the card's right-hand side (the
+  floating nav card that stays at the top while the page scrolls, with the `nav` slot on the card's right-hand side (the
   sign-in link).
 
       <Layouts.landing>
@@ -166,7 +166,13 @@ defmodule DirmoonWeb.Layouts do
       data-layout="landing"
       class="page-dots flex min-h-screen flex-col font-sans text-ink"
     >
-      <header class="px-6 pt-4 sm:px-gutter">
+      <header id="landing-header" class="sticky -top-2 z-30 px-6 pt-4 sm:px-gutter">
+        <div
+          id="landing-header-cover"
+          aria-hidden="true"
+          class="absolute inset-x-0 top-0 h-4 bg-page"
+        >
+        </div>
         <.nav_card id="landing-nav">{render_slot(@nav)}</.nav_card>
       </header>
       <main class="mx-auto flex w-full max-w-content grow flex-col px-6 pt-12 pb-[88px] sm:px-gutter sm:pt-16">

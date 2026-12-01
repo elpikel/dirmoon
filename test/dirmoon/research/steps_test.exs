@@ -40,4 +40,17 @@ defmodule Dirmoon.Research.StepsTest do
     |> Repo.all()
     |> Map.new()
   end
+
+  test "a new idea run shows six Steps without the site step, an existing site run all seven" do
+    assert Enum.map(Steps.shown_for(:new_idea), & &1.number) == [1, 2, 3, 4, 5, 7]
+    assert Enum.map(Steps.shown_for(:existing_site), & &1.number) == [1, 2, 3, 4, 5, 6, 7]
+  end
+
+  test "a Step's displayed number is its place among the Steps the run shows, none for a hidden one" do
+    assert Steps.displayed_number(7, :new_idea) == 6
+    assert Steps.displayed_number(5, :new_idea) == 5
+    assert Steps.displayed_number(7, :existing_site) == 7
+    assert Steps.displayed_number(6, :new_idea) == nil
+    assert Steps.displayed_number(8, :existing_site) == nil
+  end
 end

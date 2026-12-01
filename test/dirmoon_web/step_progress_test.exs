@@ -43,7 +43,6 @@ defmodule DirmoonWeb.StepProgressTest do
     for {number, progress} <- [
           {2, %{"done" => 1, "total" => 2}},
           {3, %{"done" => 1, "total" => 2, "place" => "country"}},
-          {4, %{"total" => 2}},
           {5, %{"done" => 1, "total" => 2}}
         ] do
       %{line: line} = StepProgress.view(run, %RunStep{number: number, status: :running, progress: progress}, nil)
@@ -62,9 +61,11 @@ defmodule DirmoonWeb.StepProgressTest do
 
     assert %{line: "0 of 1 starting idea looked up"} =
              StepProgress.view(run, %RunStep{number: 2, status: :running, progress: %{"done" => 0, "total" => 1}}, nil)
+  end
 
-    assert %{line: "1 search to sort"} =
-             StepProgress.view(run, %RunStep{number: 4, status: :running, progress: %{"total" => 1}}, nil)
+  test "Step 4 gives no count line: the run screen's list of searches says how many there are" do
+    assert %{line: nil} =
+             StepProgress.view(build(:run), %RunStep{number: 4, status: :running, progress: %{"total" => 412}}, nil)
   end
 
   test "a Step that isn't running, or of a run that isn't running, has no progress" do

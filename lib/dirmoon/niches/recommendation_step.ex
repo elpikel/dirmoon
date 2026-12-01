@@ -6,17 +6,15 @@ defmodule Dirmoon.Niches.RecommendationStep do
   gives the same counts.
   """
 
-  alias Dirmoon.Format
   alias Dirmoon.Niches
   alias Dirmoon.Niches.Niche
   alias Dirmoon.Research.Run
 
-  @no_niches_error "No topics to choose from"
-  @niche_forms %{one: "topic", other: "topics"}
+  @no_niches_error "No Niche left to judge"
 
   @doc """
   Returns `{:ok, %{result: line, output: %{"niches" => 9, "go" => 2, "harder" => 3, "skip" => 4, "place" => "country", "skip_below" => cut_off}}}`,
-  the line counting them in words ("N topics" with the number to go for,
+  the line counting them in words (the number to go for,
   harder and to skip) and the output with the skip cut-off of the place the
   run is judged on, or
   `{:error, "#{@no_niches_error}"}` when the run has no proposed Niche.
@@ -54,7 +52,6 @@ defmodule Dirmoon.Niches.RecommendationStep do
   end
 
   defp result_line(counts) do
-    "#{counts.niches} #{Format.plural(counts.niches, @niche_forms)}: " <>
-      "#{counts.go} to go for, #{counts.harder} harder, #{counts.skip} to skip"
+    "#{counts.go} to go for, #{counts.harder} harder, #{counts.skip} to skip"
   end
 end

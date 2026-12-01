@@ -48,7 +48,7 @@ defmodule Dirmoon.Competition.Check do
 
   @step_number Steps.number!(:competition)
   @no_phrases_result "No searches to check"
-  @unreadable_first_page_reason "Google's first page couldn't be read for this search"
+  @unreadable_first_page_reason "I couldn't read the first 10 results Google shows for this search"
   @unlabelled_results_error "The model did not label every result"
   @page_type_names Enum.map(SerpAssessment.page_types(), &Atom.to_string/1)
 
@@ -75,6 +75,9 @@ defmodule Dirmoon.Competition.Check do
     },
     required: ["labels"]
   }
+
+  @doc "The reason of a Phrase whose first 10 results couldn't be read, as stored."
+  def unreadable_first_page_reason, do: @unreadable_first_page_reason
 
   @doc """
   Checks the competition for the run's best Phrases.

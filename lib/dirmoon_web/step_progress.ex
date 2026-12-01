@@ -44,29 +44,29 @@ defmodule DirmoonWeb.StepProgress do
       "I'm leaving out searches Google can't count"
     ],
     filter_and_group: [
-      "I'm reading every search",
+      "I'm reading the searches people type most to see what each person wants",
       "I'm leaving out searches that don't fit your business",
       "I'm counting searches spelled differently only once",
       "I'm keeping one of the searches Google counts as the same",
       "I'm putting searches that mean the same thing together",
-      "I'm naming each topic in plain words",
+      "I'm giving each one a plain name",
       "I'm writing what the people searching want"
     ],
     competition: [
-      "I'm reading the top ten results Google shows for each search",
+      "I'm reading the first 10 results Google shows for each search",
       "I'm working out what kind of site holds each place",
       "I'm counting how many places go to businesses like yours",
       "I'm counting how many go to guides, forums and directories, which a good page can beat"
     ],
     current_positions: [
       "I'm asking Google which searches your site already ranks for",
-      "I'm looking for your site on the first pages I read",
+      "I'm looking for your site in the first 10 results I read for each search",
       "I'm noting how high your site ranks for each search, and with which page",
       "I'm counting the searches where your site is at places 8 to 20"
     ],
     recommendations: [
-      "I'm comparing how often people search each topic with how hard its first page is",
-      "I'm putting each topic into go for, harder or skip"
+      "For each one, I'm comparing how often people search for it with how hard it is to get into the first 10 results Google shows for it",
+      "I'm marking each one: go for it, harder, or skip"
     ]
   }
   @phrase_forms %{one: "search", other: "searches"}
@@ -197,10 +197,6 @@ defmodule DirmoonWeb.StepProgress do
 
   defp counted(_run, %{key: :competition, progress: %{"done" => done, "total" => total}}) do
     %{line: Competition.checked_line(done, total), done: done, total: total}
-  end
-
-  defp counted(_run, %{key: :filter_and_group, progress: %{"total" => total}}) do
-    "#{Format.integer(total)} #{Format.plural(total, @phrase_forms)} to sort"
   end
 
   defp counted(_run, _nothing_counted), do: nil

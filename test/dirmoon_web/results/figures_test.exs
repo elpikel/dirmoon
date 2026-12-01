@@ -3,17 +3,15 @@ defmodule DirmoonWeb.Results.FiguresTest do
 
   alias DirmoonWeb.Results.Figures
 
-  test "a known whole number is written with thousands separated" do
-    assert Figures.integer_or_missing(12_400) == "12,400"
+  test "known figures are written as numbers" do
+    assert Figures.volume(12_400) == "12,400"
+    assert Figures.click_price(Decimal.new("1.3"), "USD") == "$1.30"
+    assert Figures.position(Decimal.new("3.40")) == "3.4"
   end
 
-  test "a known Current Position is written with one decimal place" do
-    assert Figures.position_or_missing(Decimal.new("3.40")) == "3.4"
-  end
-
-  test "a missing figure is shown as a dash" do
-    assert Figures.integer_or_missing(nil) == Figures.missing()
-    assert Figures.position_or_missing(nil) == Figures.missing()
-    assert Figures.missing() == "—"
+  test "a missing figure says in words what is missing, never a dash" do
+    assert Figures.volume(nil) == "too few to measure"
+    assert Figures.click_price(nil, "USD") == "no ads"
+    assert Figures.position(nil) == "not found"
   end
 end
