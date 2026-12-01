@@ -300,7 +300,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#landing-nav nav a") |> LazyHTML.attribute("id") ==
-             ~w(sample-report-link pricing-link sign-in-link)
+             ~w(how-it-works-link sample-report-link pricing-link sign-in-link)
 
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[href='#pricing']") |> squish() == "Pricing"
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[data-variant]") |> Enum.count() == 0

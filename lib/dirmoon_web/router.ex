@@ -78,12 +78,8 @@ defmodule DirmoonWeb.Router do
     get "/emails/stop/:token", WelcomeEmailsController, :show
   end
 
-  pipeline :static_html do
-    plug :put_secure_browser_headers
-  end
-
   scope "/", DirmoonWeb do
-    pipe_through :static_html
+    pipe_through :browser
 
     get "/sample-report", SampleReportController, :index
     get "/business-validation-report", SampleReportController, :index

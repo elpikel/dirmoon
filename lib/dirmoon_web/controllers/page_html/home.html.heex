@@ -1,36 +1,5 @@
 <Layouts.landing>
-  <:nav>
-    <.link
-      id="sample-report-link"
-      href={DirmoonWeb.SampleReportController.first_sample_path()}
-      class={[
-        "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
-        analytics_event(:sample_report, place: "nav")
-      ]}
-    >
-      Sample validation report
-    </.link>
-    <.link
-      id="pricing-link"
-      href="#pricing"
-      data-nav-section="pricing"
-      class={[
-        "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink",
-        "aria-[current=true]:font-semibold aria-[current=true]:text-ink",
-        analytics_event(:pricing, place: "nav")
-      ]}
-    >
-      Pricing
-    </.link>
-    <.button
-      id="sign-in-link"
-      variant="dark"
-      href={~p"/users/log-in"}
-      class={analytics_event(:sign_in, place: "nav")}
-    >
-      Sign in
-    </.button>
-  </:nav>
+  <:nav><.site_nav current={:landing} /></:nav>
 
   <section
     id="landing-hero"

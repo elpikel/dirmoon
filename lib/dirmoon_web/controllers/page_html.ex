@@ -15,9 +15,9 @@ defmodule DirmoonWeb.PageHTML do
   from the hero's `data-scroll-event`, rendered by `analytics_event_name/1`);
   see the README.
 
-  The nav and the journey link to the sample report (`/sample-report`):
-  finished HTML files in `priv/sample_report_pages`, sent as they are by
-  `DirmoonWeb.SampleReportController`, sharing no code with the app.
+  The nav and the journey link to the sample report
+  (`DirmoonWeb.SampleReportController`), whose pages use the same menu,
+  `site_nav/1`.
 
   The pricing section shows the two ways to pay, one research and the
   monthly plan. Every price and number in it
@@ -40,7 +40,8 @@ defmodule DirmoonWeb.PageHTML do
     sign_in: "Sign In",
     pricing: "Pricing",
     scroll: "Scroll",
-    sample_report: "Sample Report"
+    sample_report: "Sample Report",
+    how_it_works: "How It Works"
   }
 
   @page_title "Validate your business idea with Google search data"
@@ -126,7 +127,66 @@ defmodule DirmoonWeb.PageHTML do
   """
   def sign_up_confirmation_message(email), do: "We sent a sign-in link to #{email}. Check your inbox."
 
+  @doc """
+  The site's menu, the same on the landing page and the sample report's
+  pages: "How it works" and "Pricing" (sections of the landing page), the
+  sample report, and "Sign in". On the landing page the two section links
+  stay on the page and are marked current while their section is chosen or
+  on screen (`assets/js/nav_sections.js`); on the sample report's pages its
+  own link is the current page.
+
+      <.site_nav current={:landing} />
+  """
+  attr :current, :atom, required: true, values: [:landing, :sample_report]
+
+  def site_nav(assigns) do
+    assigns =
+      assign(assigns,
+        on_landing?: assigns.current == :landing,
+        place: if(assigns.current == :landing, do: "nav", else: "sample-report")
+      )
+
+    ~H"""
+    <.link
+      id="how-it-works-link"
+      href={if(@on_landing?, do: "#journey", else: ~p"/" <> "#journey")}
+      data-nav-section={@on_landing? && "journey"}
+      class={[site_nav_link_class(), analytics_event(:how_it_works, place: @place)]}
+    >
+      How it works
+    </.link>
+    <.link
+      id="sample-report-link"
+      href={DirmoonWeb.SampleReportController.first_sample_path()}
+      aria-current={@current == :sample_report && "page"}
+      class={[site_nav_link_class(), analytics_event(:sample_report, place: @place)]}
+    >
+      Sample validation report
+    </.link>
+    <.link
+      id="pricing-link"
+      href={if(@on_landing?, do: "#pricing", else: ~p"/" <> "#pricing")}
+      data-nav-section={@on_landing? && "pricing"}
+      class={[site_nav_link_class(), analytics_event(:pricing, place: @place)]}
+    >
+      Pricing
+    </.link>
+    <.button
+      id="sign-in-link"
+      variant="dark"
+      href={~p"/users/log-in"}
+      class={analytics_event(:sign_in, place: @place)}
+    >
+      Sign in
+    </.button>
+    """
+  end
+
+  defp site_nav_link_class,
+    do: "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink"
+
   attr :name, :atom, required: true, values: @sign_up_form_names
+
   attr :form, Phoenix.HTML.Form, required: true
   attr :confirmation, :string, default: nil, doc: "shown in place of the form after a sign-up"
 

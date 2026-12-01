@@ -1,36 +1,40 @@
 defmodule DirmoonWeb.SampleReportController do
   @moduledoc """
-  Serves the sample reports: finished HTML files in
-  `priv/sample_report_pages/<sample>/`, each made once from a real research
-  and sharing no code with the app. `/business-validation-report/<sample>` is
-  that sample's `index.html` and `/business-validation-report/<sample>/<page>`
-  its `<page>.html`; `/business-validation-report` and the older
-  `/sample-report` lead to the sample shown first. Anything
-  else is not found.
+  The sample report's pages (`DirmoonWeb.SampleReportHTML`): fixed pages in
+  the site's shared layout, public, with nothing read from the database.
+  `/business-validation-report/<sample>` is the sample's first page and
+  `/business-validation-report/<sample>/<page>` each other one;
+  `/business-validation-report` and the older `/sample-report` lead to the
+  first page. Anything else is not found.
   """
   use DirmoonWeb, :controller
 
-  @first_sample "coffee-roastery-london"
-  @name ~r/\A[a-z0-9-]+\z/
+  alias DirmoonWeb.SampleReportHTML
 
-  @doc "The address of the sample shown first, for the links that lead to the sample report."
-  def first_sample_path, do: "/business-validation-report/#{@first_sample}"
+  @doc "The address of the sample's first page, for the links that lead to the sample report."
+  def first_sample_path, do: "/business-validation-report/#{SampleReportHTML.sample()}"
 
   def index(conn, _params), do: conn |> put_status(:moved_permanently) |> redirect(to: first_sample_path())
 
   def show(conn, %{"sample" => sample} = params) do
-    page = Map.get(params, "page", "index")
-    path = Path.join([pages_dir(), sample, page <> ".html"])
+    name = Map.get(params, "page", "index")
 
-    if Regex.match?(@name, sample) and Regex.match?(@name, page) and File.regular?(path) do
-      conn
-      |> put_resp_content_type("text/html")
-      |> put_resp_header("cache-control", "public, max-age=0, must-revalidate")
-      |> send_file(200, path)
-    else
-      send_resp(conn, 404, "Not Found")
+    case sample == SampleReportHTML.sample() && SampleReportHTML.page(name) do
+      %{template: template} = page ->
+        render(conn, template,
+          page_title: page.title,
+          meta_description: page.description,
+          canonical_url: DirmoonWeb.Endpoint.url() <> page_path(name),
+          share_image_alt: SampleReportHTML.share_image_alt(),
+          structured_data: SampleReportHTML.structured_data(page, DirmoonWeb.Endpoint.url())
+        )
+
+      _no_page ->
+        conn |> put_status(:not_found) |> put_view(html: DirmoonWeb.ErrorHTML) |> render(:"404")
     end
   end
 
-  defp pages_dir, do: Application.app_dir(:dirmoon, "priv/sample_report_pages")
+  @doc "The address of the page called `name` (`\"index\"` is the first page)."
+  def page_path("index"), do: first_sample_path()
+  def page_path(name), do: first_sample_path() <> "/" <> name
 end

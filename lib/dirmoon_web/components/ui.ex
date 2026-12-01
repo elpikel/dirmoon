@@ -119,12 +119,12 @@ defmodule DirmoonWeb.UI do
         id={"#{@id}-toggle"}
         data-part="menu-toggle"
         aria-label="Menu"
-        class="peer sr-only sm:hidden"
+        class="peer sr-only md:hidden"
       />
       <label
         for={"#{@id}-toggle"}
         data-part="menu-button"
-        class="flex size-11 cursor-pointer items-center justify-center rounded-control text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink sm:hidden"
+        class="flex size-11 cursor-pointer items-center justify-center rounded-control text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink md:hidden"
       >
         <DirmoonWeb.CoreComponents.icon name="hero-bars-3" class="size-6" />
       </label>
@@ -132,8 +132,8 @@ defmodule DirmoonWeb.UI do
         aria-label="Main"
         class={[
           "text-sm font-medium",
-          "max-sm:hidden max-sm:w-full max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5 max-sm:pt-3.5 max-sm:pb-2.5 max-sm:peer-checked:flex",
-          "sm:flex sm:flex-wrap sm:items-center sm:gap-x-7 sm:gap-y-2"
+          "max-md:hidden max-md:w-full max-md:flex-col max-md:items-stretch max-md:gap-2.5 max-md:pt-3.5 max-md:pb-2.5 max-md:peer-checked:flex",
+          "md:flex md:flex-wrap md:items-center md:gap-x-7 md:gap-y-2"
         ]}
       >
         {render_slot(@inner_block)}

@@ -81,10 +81,10 @@ defmodule DirmoonWeb.UITest do
 
     assert document |> LazyHTML.query("#nav input#nav-toggle[type=checkbox][aria-label=Menu]") |> Enum.count() == 1
     assert document |> LazyHTML.query("#nav label[for=nav-toggle][data-part=menu-button]") |> Enum.count() == 1
-    assert has_class?(document, "#nav label[data-part=menu-button]", "sm:hidden")
-    assert has_class?(document, "#nav nav", "max-sm:hidden")
-    assert has_class?(document, "#nav nav", "max-sm:peer-checked:flex")
-    assert has_class?(document, "#nav nav", "sm:flex")
+    assert has_class?(document, "#nav label[data-part=menu-button]", "md:hidden")
+    assert has_class?(document, "#nav nav", "max-md:hidden")
+    assert has_class?(document, "#nav nav", "max-md:peer-checked:flex")
+    assert has_class?(document, "#nav nav", "md:flex")
   end
 
   test "the eyebrow tag is a small mono uppercase label on the chip fill" do

@@ -194,9 +194,10 @@
   background-color: var(--chip);
 }
 #landing-nav nav a:not([data-variant])[aria-current] {
+  font-weight: 600;
   box-shadow: inset 0 -3px 0 var(--accent);
 }
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   #landing-nav nav {
     column-gap: 6px;
   }

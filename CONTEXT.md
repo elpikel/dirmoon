@@ -9,7 +9,7 @@ The terms below are internal (code, schemas, docs); readers never see them. Scre
 ### Tenancy
 
 **Sample Report**:
-A finished report of one real research (the owner's London coffee roastery idea, 2026-12-01), published at `/business-validation-report/coffee-roastery-london` for visitors to see what they would get. It is a set of static HTML files stored with the site (`priv/sample_report_pages/`, its stylesheet in `priv/static/sample-report/`), made once by hand and sharing no code with the app; it changes only when the files are replaced.
+A finished report of one real research (the owner's London coffee roastery idea, 2026-12-01), published at `/business-validation-report/coffee-roastery-london` for visitors to see what they would get. Its pages are ordinary templates with fixed text and figures in the site's shared layout; they read nothing from the database and share no code with the results screen. On screen the menu calls it "Sample validation report" and the breadcrumb "Business validation report".
 _Avoid_: demo report, example run
 
 **Account**:

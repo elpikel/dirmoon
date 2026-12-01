@@ -18,8 +18,7 @@ defmodule DirmoonWeb do
   """
 
   def static_paths,
-    do:
-      ~w(assets fonts images favicon.ico favicon.svg favicon-192.png apple-touch-icon.png robots.txt sitemap.xml sample-report)
+    do: ~w(assets fonts images favicon.ico favicon.svg favicon-192.png apple-touch-icon.png robots.txt sitemap.xml)
 
   def router do
     quote do
