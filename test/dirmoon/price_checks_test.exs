@@ -67,7 +67,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "starting a check stores its competitor pages, enqueues the work and tells subscribers" do
-    run = scored_run()
+    run = awaiting_choice_run()
     niche = insert(:niche, run: run)
     niche_with_competitors(run, niche, ["direct_competitor", "blog", "direct_competitor"])
     PriceChecks.subscribe(run)
@@ -87,7 +87,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "asking again while a check runs or after it finished starts nothing new" do
-    run = scored_run()
+    run = awaiting_choice_run()
     niche = insert(:niche, run: run)
     niche_with_competitors(run, niche, ["direct_competitor"])
     scope = scope_for(run.account)
@@ -104,7 +104,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "a failed check runs again for the pages not read yet" do
-    run = scored_run()
+    run = awaiting_choice_run()
     niche = insert(:niche, run: run)
     failed = insert(:price_check, run: run, niche: niche, status: :failed, error: "No OpenAI API key")
     read = insert(:competitor_page, price_check: failed, outcome: :unreadable)
@@ -120,7 +120,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "at the run's price check cap a Niche's finished check is still returned" do
-    run = scored_run()
+    run = awaiting_choice_run()
     insert_list(Billing.offer().price_checks_per_research - 1, :price_check, run: run, status: :done)
     niche = insert(:niche, run: run)
     done = insert(:price_check, run: run, niche: niche, status: :done)
@@ -131,7 +131,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "at the run's price check cap a Niche's failed check still runs again" do
-    run = scored_run()
+    run = awaiting_choice_run()
     insert_list(Billing.offer().price_checks_per_research - 1, :price_check, run: run, status: :done)
     niche = insert(:niche, run: run)
     failed = insert(:price_check, run: run, niche: niche, status: :failed, error: "No OpenAI API key")
@@ -141,7 +141,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "at the run's price check cap a Niche without a check gets none and nothing is enqueued" do
-    run = scored_run()
+    run = awaiting_choice_run()
     insert_list(Billing.offer().price_checks_per_research, :price_check, run: run, status: :done)
     niche = insert(:niche, run: run)
     niche_with_competitors(run, niche, ["direct_competitor"])
@@ -152,7 +152,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "a Niche of another Account or a malformed id is not found" do
-    run = scored_run()
+    run = awaiting_choice_run()
     niche = insert(:niche, run: run)
     niche_with_competitors(run, niche, ["direct_competitor"])
     stranger = scope_for(insert(:account))
@@ -173,7 +173,7 @@ defmodule Dirmoon.PriceChecksTest do
   end
 
   test "a Niche without direct competitors on Google's first page has nothing to check" do
-    run = scored_run()
+    run = awaiting_choice_run()
     niche = insert(:niche, run: run)
     niche_with_competitors(run, niche, ["blog", "forum"])
 
@@ -186,7 +186,7 @@ defmodule Dirmoon.PriceChecksTest do
     %{position: position, url: url, domain: "nieużywana.example", title: nil, page_type: page_type, page_type_name: nil}
   end
 
-  defp scored_run do
+  defp awaiting_choice_run do
     insert(:run, status: :awaiting_choice, steps: build_run_steps(Map.new(1..7, &{&1, :done})))
   end
 

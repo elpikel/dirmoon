@@ -8,13 +8,13 @@ defmodule DirmoonWeb.BillingLiveTest do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
 
-  test "the plan screen is the app's Plan screen", %{conn: conn} do
+  test "the plan screen is the app's Billing screen", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
     assert has_element?(view, "#app-context", "/ plan")
-    assert has_element?(view, "#app-nav #nav-billing[aria-current=page]", "Plan")
+    assert has_element?(view, "#app-nav #nav-billing[aria-current=page]", "Billing")
     assert has_element?(view, "#app-main #billing-screen")
   end
 
@@ -69,15 +69,13 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert has_element?(view, "#monthly-plan-option", "#{offer.monthly_researches} researches a month")
 
     for option <- ~w(single-research monthly-plan) do
-      assert has_element?(view, "##{option}-includes li", "Up to #{offer.briefs_per_research} briefs")
-
       assert has_element?(
                view,
                "##{option}-includes li",
                "Up to #{offer.price_checks_per_research} competitor price checks"
              )
 
-      assert has_element?(view, "##{option}-includes li", "For an existing site, a scan of your site")
+      refute has_element?(view, "##{option}-includes li", "scan of your site")
     end
   end
 
@@ -342,6 +340,16 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert {:error, {:redirect, %{to: path}}} = live(conn, ~p"/app/billing")
 
     assert path == ~p"/users/log-in"
+  end
+
+  test "the Plan screen never mentions page plans or briefs", %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    text = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+    refute text =~ ~r/\bbriefs?\b/i
+    refute text =~ ~r/page plans?/i
   end
 
   defp log_in_paying_user(conn) do

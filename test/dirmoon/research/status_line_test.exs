@@ -33,19 +33,23 @@ defmodule Dirmoon.Research.StatusLineTest do
              "I'm leaving out searches that aren't about the business and sorting the rest into topics."
   end
 
-  test "a run working on Step 5 says it checks who answers the best phrases and when the choice comes" do
+  test "a run working on Step 5 says it checks who answers the best phrases and what comes when it is done" do
     run = build(:run, status: :running, steps: build_run_steps(done_through(4, %{5 => :running})))
 
+    refute StatusLine.sentence(%{run: run, progress: nil}) =~ ~r/step \d/i
+
     assert StatusLine.sentence(%{run: run, progress: nil}) ==
-             "I'm checking who is on Google's first page for the searches people type most. After step 7 you choose a topic."
+             "I'm checking who is on Google's first page for the searches people type most. When I'm done, you'll see the answer and which topic is your best chance."
   end
 
   test "a run working on Step 5 with progress says how many phrases it has checked" do
     run = build(:run, status: :running, steps: build_run_steps(done_through(4, %{5 => :running})))
     progress = %{step: 5, checked: 7, total: 30, phrase: "fraza", holders: "guides and blogs", verdict: :weak}
 
+    refute StatusLine.sentence(%{run: run, progress: progress}) =~ ~r/step \d/i
+
     assert StatusLine.sentence(%{run: run, progress: progress}) ==
-             "I'm checking who is on Google's first page for the searches people type most (7 of 30). After step 7 you choose a topic."
+             "I'm checking who is on Google's first page for the searches people type most (7 of 30). When I'm done, you'll see the answer and which topic is your best chance."
   end
 
   test "progress of another Step doesn't change the sentence" do
@@ -63,23 +67,34 @@ defmodule Dirmoon.Research.StatusLineTest do
              "I'm checking which searches the site already shows up for on Google."
   end
 
-  test "a run working on Step 7 says it scores the niches" do
+  test "a run working on Step 7 says it sorts the topics" do
     run = build(:run, status: :running, steps: build_run_steps(done_through(6, %{7 => :running})))
 
     assert StatusLine.sentence(%{run: run, progress: nil}) ==
-             "I'm rating the topics out of 10: how often people search, the ad click price and how easy Google's first page is."
+             "I'm sorting the topics into ones to go for, harder ones and ones to skip."
   end
 
-  test "a run working on Step 8 says it writes the brief" do
-    run = build(:run, status: :running, steps: build_run_steps(done_through(7, %{8 => :running})))
+  test "a stored run working on Step 8, running or queued, only says it works on the research" do
+    for status <- [:running, :queued] do
+      run = build(:run, status: :running, steps: build_run_steps(done_through(7, %{8 => status})))
 
-    assert StatusLine.sentence(%{run: run, progress: nil}) == "I'm writing the brief for the chosen topic."
+      assert StatusLine.current_step(run) == nil
+      assert StatusLine.sentence(%{run: run, progress: nil}) == "I'm working on the research."
+    end
   end
 
-  test "a run with Step 8 queued already talks about writing the brief" do
-    run = build(:run, status: :running, steps: build_run_steps(done_through(7, %{8 => :queued})))
+  test "a stored run that failed in Step 8 says the research failed, naming no Step" do
+    steps = Enum.map(build_run_steps(done_through(7, %{8 => :failed})), &put_error(&1, 8, "The model did not answer."))
+    run = build(:run, status: :failed, steps: steps)
 
-    assert StatusLine.sentence(%{run: run, progress: nil}) == "I'm writing the brief for the chosen topic."
+    assert StatusLine.current_step(run) == nil
+    assert StatusLine.sentence(%{run: run, progress: nil}) == "The research failed."
+  end
+
+  test "a stored run stopped while Step 8 waited says it stopped, naming no Step" do
+    run = build(:run, status: :stopped, steps: build_run_steps(done_through(7, %{8 => :queued})))
+
+    assert StatusLine.sentence(%{run: run, progress: nil}) == "I stopped the research. You can resume it."
   end
 
   test "a running run between Steps talks about the next Step to run" do
@@ -89,11 +104,10 @@ defmodule Dirmoon.Research.StatusLineTest do
              "I'm checking how many times a month people type each search and what businesses pay Google for one ad click."
   end
 
-  test "a run awaiting a choice asks for a niche" do
+  test "a finished run says the answer is ready and points to the results, never to choosing a topic" do
     run = build(:run, status: :awaiting_choice, steps: build_run_steps(done_through(7)))
 
-    assert StatusLine.sentence(%{run: run, progress: nil}) ==
-             "The topics are rated. Choose one and I'll write a brief for it: the plan and the text for one page."
+    assert StatusLine.sentence(%{run: run, progress: nil}) == "The answer is ready. Open the results."
   end
 
   test "a stopped run says on which Step it stopped and that it can be resumed" do

@@ -50,8 +50,6 @@ defmodule DirmoonWeb.Router do
       live "/runs/:id", RunLive
       live "/runs/:id/results", ResultsLive
       live "/runs/:id/site", SiteScanLive
-      live "/pages", PagesLive
-      live "/pages/:id", PageLive
       live "/billing", BillingLive
     end
   end

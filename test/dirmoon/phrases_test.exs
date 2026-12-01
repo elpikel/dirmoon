@@ -5,6 +5,7 @@ defmodule Dirmoon.PhrasesTest do
   alias Dirmoon.Phrases.Metrics
   alias Dirmoon.Phrases.Phrase
   alias Dirmoon.Phrases.RunPhrase
+  alias Dirmoon.Research.Run
 
   test "expansion rows are stored as normalised shared phrases linked to the run" do
     run = insert(:run)
@@ -356,7 +357,9 @@ defmodule Dirmoon.PhrasesTest do
     city_only = phrase_in_niche(run, niche, %{volume: nil, cpc: nil})
     insert(:metrics, phrase: city_only.phrase, location_code: run.location_code + 1, search_volume: 700)
 
-    assert %{volume: 60, cpc: cpc, keyword_ids: keyword_ids} = Map.fetch!(Phrases.market_totals_by_niche(run), niche.id)
+    assert %{place: :country, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 60, cpc: cpc, keyword_ids: keyword_ids} = by_niche[niche.id]
+
     assert Decimal.equal?(cpc, Decimal.new("1.5"))
 
     assert Enum.sort(keyword_ids) ==
@@ -369,7 +372,7 @@ defmodule Dirmoon.PhrasesTest do
     phrase_in_niche(run, niche, %{volume: 0, cpc: "1.00"})
     phrase_in_niche(run, niche, %{volume: nil, cpc: "2.00"})
 
-    assert %{volume: 0, cpc: cpc} = Map.fetch!(Phrases.market_totals_by_niche(run), niche.id)
+    assert %{demand: 0, cpc: cpc} = Phrases.market_totals(run).by_niche[niche.id]
     assert Decimal.equal?(cpc, Decimal.new("1.5"))
   end
 
@@ -378,7 +381,7 @@ defmodule Dirmoon.PhrasesTest do
     niche = insert(:niche, run: run)
     phrase_in_niche(run, niche, %{volume: 40, cpc: nil})
 
-    assert %{volume: 40, cpc: nil} = Map.fetch!(Phrases.market_totals_by_niche(run), niche.id)
+    assert %{demand: 40, cpc: nil} = Phrases.market_totals(run).by_niche[niche.id]
   end
 
   test "market totals leave out rejected phrases, phrases without a niche and other runs" do
@@ -390,20 +393,267 @@ defmodule Dirmoon.PhrasesTest do
     other_run = insert(:run)
     phrase_in_niche(other_run, insert(:niche, run: other_run), %{volume: 70, cpc: "2.00"})
 
-    market_totals = Phrases.market_totals_by_niche(run)
+    %{by_niche: by_niche} = Phrases.market_totals(run)
 
-    assert Map.keys(market_totals) == [niche.id]
-    assert %{volume: 25, cpc: cpc, keyword_ids: [keyword_id]} = market_totals[niche.id]
+    assert Map.keys(by_niche) == [niche.id]
+    assert %{demand: 25, cpc: cpc, keyword_ids: [keyword_id]} = by_niche[niche.id]
     assert keyword_id == kept.keyword_id
     assert Decimal.equal?(cpc, Decimal.new("1"))
   end
 
-  test "a niche without kept phrases has no market totals" do
+  test "a run without kept phrases has no niche totals and is judged on the country" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_505)
+    niche = insert(:niche, run: run)
+    rejected = phrase_in_niche(run, niche, %{volume: 10, cpc: "1.00", status: :rejected})
+    insert_metrics(rejected, %{location_code: run.city_location_code, volume: 5, cpc: nil, trend: []})
+
+    assert Phrases.market_totals(run) == %{place: :country, by_niche: %{}}
+  end
+
+  test "a niche's demand counts its near-identical phrases once" do
     run = insert(:run)
     niche = insert(:niche, run: run)
-    phrase_in_niche(run, niche, %{volume: 10, cpc: "1.00", status: :rejected})
+    trend = [%{"year" => 2026, "month" => 9, "search_volume" => 70}]
+    first = kept_phrase(run, niche)
+    second = kept_phrase(run, niche)
+    different = kept_phrase(run, niche)
+    insert_metrics(first, %{location_code: run.location_code, volume: 70, cpc: "2.00", trend: trend})
+    insert_metrics(second, %{location_code: run.location_code, volume: 70, cpc: "2.00", trend: trend})
+    insert_metrics(different, %{location_code: run.location_code, volume: 35, cpc: "2.00", trend: trend})
 
-    assert Phrases.market_totals_by_niche(run) == %{}
+    assert %{place: :country, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 105, keyword_ids: keyword_ids} = by_niche[niche.id]
+
+    assert Enum.sort(keyword_ids) == Enum.sort([first.keyword_id, second.keyword_id, different.keyword_id])
+  end
+
+  test "a city run whose kept phrases have city figures is judged on the city" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_501)
+    niche = insert(:niche, run: run)
+    first = kept_phrase(run, niche)
+    second = kept_phrase(run, niche)
+    insert_metrics(first, %{location_code: run.location_code, volume: 400, cpc: "1.00", trend: []})
+    insert_metrics(second, %{location_code: run.location_code, volume: 300, cpc: "1.00", trend: []})
+    insert_metrics(first, %{location_code: run.city_location_code, volume: 30, cpc: "2.00", trend: []})
+    insert_metrics(second, %{location_code: run.city_location_code, volume: 10, cpc: "4.00", trend: []})
+
+    assert %{place: :city, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 40, cpc: cpc} = by_niche[niche.id]
+    assert Decimal.equal?(cpc, Decimal.new("2.5"))
+  end
+
+  test "a city run counts a niche's phrases without city figures as nothing when other kept phrases have them" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_502)
+    niche_with_city = insert(:niche, run: run)
+    niche_without_city = insert(:niche, run: run)
+    in_city = kept_phrase(run, niche_with_city)
+    country_only = kept_phrase(run, niche_without_city)
+    insert_metrics(in_city, %{location_code: run.city_location_code, volume: 20, cpc: nil, trend: []})
+    insert_metrics(country_only, %{location_code: run.location_code, volume: 500, cpc: "1.00", trend: []})
+
+    assert %{place: :city, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 0, cpc: nil} = by_niche[niche_without_city.id]
+  end
+
+  test "a city run whose only city-searched kept phrase is in no niche is judged on the city" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_506)
+    niche = insert(:niche, run: run)
+    grouped = kept_phrase(run, niche)
+    ungrouped = kept_phrase(run, nil)
+    insert_metrics(grouped, %{location_code: run.location_code, volume: 500, cpc: nil, trend: []})
+    insert_metrics(ungrouped, %{location_code: run.city_location_code, volume: 20, cpc: nil, trend: []})
+
+    assert %{place: :city, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 0} = by_niche[niche.id]
+  end
+
+  test "a city run whose kept phrases have no city figures is judged on the country" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_503)
+    niche = insert(:niche, run: run)
+    first = kept_phrase(run, niche)
+    second = kept_phrase(run, niche)
+    insert_metrics(first, %{location_code: run.location_code, volume: 400, cpc: nil, trend: []})
+    insert_metrics(second, %{location_code: run.location_code, volume: 300, cpc: nil, trend: []})
+    insert_metrics(first, %{location_code: run.city_location_code, volume: nil, cpc: nil, trend: []})
+
+    assert %{place: :country, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 700} = by_niche[niche.id]
+  end
+
+  test "a rejected phrase's city figures don't make a run judged on the city" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_504)
+    niche = insert(:niche, run: run)
+    kept = kept_phrase(run, niche)
+    insert_metrics(kept, %{location_code: run.location_code, volume: 90, cpc: nil, trend: []})
+    rejected = insert(:run_phrase, run: run, status: :rejected, rejection_reason: "poza ofertą testową")
+    insert_metrics(rejected, %{location_code: run.city_location_code, volume: 60, cpc: nil, trend: []})
+
+    assert %{place: :country, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 90} = by_niche[niche.id]
+  end
+
+  test "the kept overview counts the kept Phrases of the given Niches and names the most typed one with its CPC" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    top = phrase_in_niche(run, niche, %{volume: 80, cpc: "0.90"})
+    phrase_in_niche(run, niche, %{volume: 20, cpc: "3.00"})
+    phrase_in_niche(run, niche, %{volume: nil, cpc: nil})
+    phrase_in_niche(run, niche, %{volume: 500, cpc: "5.00", status: :rejected})
+    phrase_in_niche(insert(:run), nil, %{volume: 900, cpc: "1.00"})
+
+    assert %{kept: 3, most_typed: %{phrase: phrase, volume: 80, cpc: cpc, currency: "USD"}} =
+             Phrases.kept_overview(run, %{place: :country, niche_ids: [niche.id]})
+
+    assert phrase == top.phrase.phrase
+    assert Decimal.equal?(cpc, Decimal.new("0.90"))
+  end
+
+  test "the kept overview neither counts nor names a Phrase of a Niche it wasn't given" do
+    run = insert(:run)
+    on_offer = insert(:niche, run: run)
+    not_given = insert(:niche, run: run, status: :rejected)
+    top = phrase_in_niche(run, on_offer, %{volume: 20, cpc: nil})
+    phrase_in_niche(run, not_given, %{volume: 700, cpc: nil})
+
+    assert %{kept: 1, most_typed: %{phrase: phrase, volume: 20}} =
+             Phrases.kept_overview(run, %{place: :country, niche_ids: [on_offer.id]})
+
+    assert phrase == top.phrase.phrase
+  end
+
+  test "the kept overview neither counts nor names a Phrase in no Niche" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    top = phrase_in_niche(run, niche, %{volume: 20, cpc: nil})
+    phrase_in_niche(run, nil, %{volume: 700, cpc: nil})
+
+    assert %{kept: 1, most_typed: %{phrase: phrase}} =
+             Phrases.kept_overview(run, %{place: :country, niche_ids: [niche.id]})
+
+    assert phrase == top.phrase.phrase
+  end
+
+  test "the kept overview of a city run names the Phrase most typed in the city with its city CPC and currency" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_507)
+    niche = insert(:niche, run: run)
+    country_top = kept_phrase(run, niche)
+    city_top = kept_phrase(run, niche)
+    insert_metrics(country_top, %{location_code: run.location_code, volume: 400, cpc: "1.00", trend: []})
+    insert_metrics(country_top, %{location_code: run.city_location_code, volume: 10, cpc: "1.00", trend: []})
+    insert(:metrics, phrase: city_top.phrase, location_code: run.location_code, search_volume: 300, currency: "USD")
+
+    insert(:metrics,
+      phrase: city_top.phrase,
+      location_code: run.city_location_code,
+      search_volume: 30,
+      cpc: Decimal.new("2.40"),
+      currency: "PLN"
+    )
+
+    assert %{kept: 2, most_typed: %{phrase: phrase, volume: 30, cpc: cpc, currency: "PLN"}} =
+             Phrases.kept_overview(run, %{place: :city, niche_ids: [niche.id]})
+
+    assert phrase == city_top.phrase.phrase
+    assert Decimal.equal?(cpc, Decimal.new("2.40"))
+  end
+
+  test "the kept overview names no Phrase when no kept Phrase has a Volume" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    phrase_in_niche(run, niche, %{volume: nil, cpc: "0.50"})
+    phrase_in_niche(run, niche, %{volume: 70, cpc: nil, status: :rejected})
+
+    assert Phrases.kept_overview(run, %{place: :country, niche_ids: [niche.id]}) == %{kept: 1, most_typed: nil}
+  end
+
+  test "the kept overview names no Phrase when its kept Phrases are searched 0 times" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    phrase_in_niche(run, niche, %{volume: 0, cpc: "0.50"})
+    phrase_in_niche(run, niche, %{volume: 0, cpc: nil})
+
+    assert Phrases.kept_overview(run, %{place: :country, niche_ids: [niche.id]}) == %{kept: 2, most_typed: nil}
+  end
+
+  test "the kept overview of no Niches counts nothing" do
+    run = insert(:run)
+    phrase_in_niche(run, insert(:niche, run: run, status: :rejected), %{volume: 50, cpc: nil})
+
+    assert Phrases.kept_overview(run, %{place: :country, niche_ids: []}) == %{kept: 0, most_typed: nil}
+  end
+
+  test "a city run is judged on the city when a kept Phrase has a city Volume" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_509)
+    in_no_niche = kept_phrase(run, nil)
+    insert_metrics(in_no_niche, %{location_code: run.city_location_code, volume: 4, cpc: nil, trend: []})
+
+    assert Phrases.judged_place(run) == :city
+  end
+
+  test "a city run is judged on the country when only Rejected Phrases or no Phrase have a city Volume" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_510)
+    kept = kept_phrase(run, insert(:niche, run: run))
+    insert_metrics(kept, %{location_code: run.city_location_code, volume: nil, cpc: nil, trend: []})
+    rejected = insert(:run_phrase, run: run, status: :rejected, rejection_reason: "poza ofertą testową")
+    insert_metrics(rejected, %{location_code: run.city_location_code, volume: 60, cpc: nil, trend: []})
+
+    assert Phrases.judged_place(run) == :country
+  end
+
+  test "a run without a city is judged on the country" do
+    run = insert(:run)
+    phrase_in_niche(run, insert(:niche, run: run), %{volume: 50, cpc: nil})
+
+    assert Phrases.judged_place(run) == :country
+  end
+
+  test "a Niche's trend sums its kept Phrases' months in the country, near-identical ones once" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    trend = [trend_month(2026, 10, 40), trend_month(2026, 9, 30)]
+    first = kept_phrase(run, niche)
+    near_identical = kept_phrase(run, niche)
+    different = kept_phrase(run, niche)
+    insert_metrics(first, %{location_code: run.location_code, volume: 40, cpc: "1.00", trend: trend})
+    insert_metrics(near_identical, %{location_code: run.location_code, volume: 40, cpc: "1.00", trend: trend})
+
+    insert_metrics(different, %{
+      location_code: run.location_code,
+      volume: 5,
+      cpc: nil,
+      trend: [trend_month(2026, 10, 5), trend_month(2026, 9, 2)]
+    })
+
+    rejected = phrase_in_niche(run, niche, %{volume: nil, cpc: nil, status: :rejected})
+    insert_metrics(rejected, %{location_code: run.location_code, volume: 1, cpc: nil, trend: trend})
+    other_niche = kept_phrase(run, insert(:niche, run: run))
+    insert_metrics(other_niche, %{location_code: run.location_code, volume: 9, cpc: nil, trend: trend})
+
+    assert Phrases.trend_for_niche(run, niche.id, :country) == [
+             %{year: 2026, month: 9, volume: 32},
+             %{year: 2026, month: 10, volume: 45}
+           ]
+  end
+
+  test "a city run's Niche trend comes from the city's months" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_508)
+    niche = insert(:niche, run: run)
+    phrase = kept_phrase(run, niche)
+    country_trend = [trend_month(2026, 10, 400)]
+    city_trend = [trend_month(2026, 10, 12)]
+    insert_metrics(phrase, %{location_code: run.location_code, volume: 400, cpc: nil, trend: country_trend})
+    insert_metrics(phrase, %{location_code: run.city_location_code, volume: 12, cpc: nil, trend: city_trend})
+
+    assert Phrases.trend_for_niche(run, niche.id, :city) == [%{year: 2026, month: 10, volume: 12}]
+  end
+
+  test "a Niche whose Phrases have no monthly figures has no trend" do
+    run = insert(:run)
+    niche = insert(:niche, run: run)
+    phrase_in_niche(run, niche, %{volume: 40, cpc: nil})
+    kept_phrase(run, niche)
+
+    assert Phrases.trend_for_niche(run, niche.id, :country) == []
   end
 
   test "the kept Phrases of a run can be listed on their own, at most a given number" do
@@ -448,6 +698,60 @@ defmodule Dirmoon.PhrasesTest do
     assert Phrases.count_by_status(insert(:run)) == %{kept: 0, rejected: 0}
   end
 
+  test "a whole-world run is judged worldwide on its worldwide Metrics, never on a country's" do
+    run = insert(:whole_world_run)
+    niche = insert(:niche, run: run)
+    first = phrase_in_niche(run, niche, %{volume: 300, cpc: "2.00"})
+    phrase_in_niche(run, niche, %{volume: 100, cpc: "1.00"})
+    insert_metrics(first, %{location_code: run.first_page_location_code, volume: 9, cpc: "9.00", trend: []})
+
+    assert Phrases.judged_place(run) == :world
+    assert %{place: :world, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 400, cpc: cpc} = by_niche[niche.id]
+    assert Decimal.equal?(cpc, Decimal.new("1.75"))
+  end
+
+  test "a whole-world run's lists and overview read its worldwide Metrics" do
+    run = insert(:whole_world_run)
+    niche = insert(:niche, run: run)
+    top = phrase_in_niche(run, niche, %{volume: 500, cpc: "1.20"})
+    other = phrase_in_niche(run, niche, %{volume: 50, cpc: nil})
+    insert_metrics(other, %{location_code: run.first_page_location_code, volume: 9_000, cpc: nil, trend: []})
+
+    assert [%RunPhrase{metrics: %Metrics{search_volume: 500}}, %RunPhrase{metrics: %Metrics{search_volume: 50}}] =
+             Phrases.list_for_run(run)
+
+    assert Enum.map(Phrases.top_kept_in_niches(run, 2), & &1.id) == [top.keyword_id, other.keyword_id]
+    assert Phrases.top_kept_by_niche(run, 1) == %{niche.id => [top.phrase.phrase]}
+
+    assert %{kept: 2, most_typed: %{phrase: phrase, volume: 500}} =
+             Phrases.kept_overview(run, %{place: :world, niche_ids: [niche.id]})
+
+    assert phrase == top.phrase.phrase
+  end
+
+  test "a whole-world run's Niche trend comes from the worldwide months" do
+    run = insert(:whole_world_run)
+    niche = insert(:niche, run: run)
+    phrase = kept_phrase(run, niche)
+
+    insert_metrics(phrase, %{
+      location_code: Run.market_location_code(run),
+      volume: 800,
+      cpc: nil,
+      trend: [trend_month(2026, 10, 800)]
+    })
+
+    insert_metrics(phrase, %{
+      location_code: run.first_page_location_code,
+      volume: 8,
+      cpc: nil,
+      trend: [trend_month(2026, 10, 8)]
+    })
+
+    assert Phrases.trend_for_niche(run, niche.id, :world) == [%{year: 2026, month: 10, volume: 800}]
+  end
+
   defp row(phrase, search_volume) do
     %{
       phrase: phrase,
@@ -475,7 +779,7 @@ defmodule Dirmoon.PhrasesTest do
     if metrics.volume || metrics.cpc do
       insert(:metrics,
         phrase: phrase,
-        location_code: run.location_code,
+        location_code: Run.market_location_code(run),
         search_volume: metrics.volume,
         cpc: metrics.cpc && Decimal.new(metrics.cpc)
       )
@@ -483,6 +787,22 @@ defmodule Dirmoon.PhrasesTest do
 
     insert(:run_phrase, run: run, phrase: phrase, niche: niche, status: Map.get(metrics, :status, :kept))
   end
+
+  defp kept_phrase(run, niche) do
+    insert(:run_phrase, run: run, niche: niche, phrase: build(:phrase, phrase: unique_phrase_text("fraza popytu")))
+  end
+
+  defp insert_metrics(run_phrase, %{location_code: location_code, volume: volume, cpc: cpc, trend: trend}) do
+    insert(:metrics,
+      phrase: run_phrase.phrase,
+      location_code: location_code,
+      search_volume: volume,
+      cpc: cpc && Decimal.new(cpc),
+      trend: trend
+    )
+  end
+
+  defp trend_month(year, month, search_volume), do: %{"year" => year, "month" => month, "search_volume" => search_volume}
 
   defp days_ago(days), do: DateTime.shift(DateTime.utc_now(:second), day: -days)
 end

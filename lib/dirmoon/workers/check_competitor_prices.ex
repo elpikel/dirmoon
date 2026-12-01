@@ -27,6 +27,9 @@ defmodule Dirmoon.Workers.CheckCompetitorPrices do
     end
   end
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 30)
+
   defp check_safely(price_check) do
     Checker.check(price_check)
   rescue

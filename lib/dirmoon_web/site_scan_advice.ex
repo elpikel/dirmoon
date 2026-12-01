@@ -68,6 +68,17 @@ defmodule DirmoonWeb.SiteScanAdvice do
     [:niche_coverage | Finding.questions() -- [:niche_coverage]]
   end
 
+  @doc """
+  The Findings grouped by question, `%{question:, findings:}` for every
+  question in the screen's order (`questions_in_screen_order/0`), one with
+  no Finding included; within a question the Findings keep their own order.
+  """
+  def findings_by_question(findings) do
+    grouped = Enum.group_by(findings, & &1.question)
+
+    Enum.map(questions_in_screen_order(), &%{question: &1, findings: Map.get(grouped, &1, [])})
+  end
+
   @doc "The label shown beside a Finding's level marker."
   def level_label(level), do: Map.fetch!(@level_labels, level)
 
@@ -444,7 +455,7 @@ defmodule DirmoonWeb.SiteScanAdvice do
     sentences(
       "#{capitalised(counted(niche_count, @niche_forms))} worth going after #{agree(niche_count, "has", "have")} no page on your site.",
       "People search for #{agree(niche_count, "it", "these")}, but no page of yours is about #{agree(niche_count, "it", "them")}, so Google has nothing of yours to show for #{agree(niche_count, "it", "them")}#{named(niche_names(figures[:niches]))}.",
-      "Choose #{agree(niche_count, "this topic", "one of these topics")} in the results and I'll write the brief for its page: the plan and the text, ready to hand over."
+      "Add a page about #{agree(niche_count, "it", "each of them")} to your site."
     )
   end
 

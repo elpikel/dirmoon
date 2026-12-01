@@ -11,6 +11,12 @@ defmodule Dirmoon.Research.StepsTest do
     assert Steps.number!(:brief) == 8
   end
 
+  test "the app shows Steps 1 to 7 and never Step 8, the Brief" do
+    assert Enum.map(Steps.shown(), & &1.number) == Enum.to_list(1..7)
+    assert Enum.all?(1..7, &Steps.shown?/1)
+    refute Steps.shown?(8)
+  end
+
   test "an unknown Step key raises" do
     assert_raise KeyError, fn -> Steps.number!(:no_such_step) end
   end

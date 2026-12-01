@@ -1,6 +1,7 @@
 defmodule Dirmoon.Phrases.Volumes do
   @moduledoc """
-  Step 3: Volume, CPC and Trend for the run's kept Phrases in the country and,
+  Step 3: Volume, CPC and Trend for the run's kept Phrases in the country (or
+  worldwide, asked for without a location, for a whole-world run) and,
   when the run has a city that resolves to a keyword API location, in the
   city. Only Phrases without fresh Metrics for a location are requested
   (fresh Metrics are shared across runs, ADR-0002), in batches of at most
@@ -10,6 +11,7 @@ defmodule Dirmoon.Phrases.Volumes do
   """
 
   alias Dirmoon.DataForSEO
+  alias Dirmoon.Markets
   alias Dirmoon.Phrases
   alias Dirmoon.Phrases.LedgerRows
   alias Dirmoon.Research
@@ -17,6 +19,7 @@ defmodule Dirmoon.Phrases.Volumes do
   alias Dirmoon.Research.Run
 
   @trend_suffix "the last 12 months"
+  @worldwide_result "Worldwide, #{@trend_suffix}"
   @city_not_found_result "No numbers for the city, so I used the country's"
 
   @doc """
@@ -24,14 +27,15 @@ defmodule Dirmoon.Phrases.Volumes do
   the city.
 
   Returns `{:ok, %{result: "Poland and Gdańsk, the last 12 months", output: output}}`
-  with `output` `%{"country" => coverage, "city" => coverage | nil, "city_location_code" => integer | nil}`,
+  (`"Worldwide, the last 12 months"` for a whole-world run)
+  with `output` `%{"country" => coverage (the country's, or the whole world's), "city" => coverage | nil, "city_location_code" => integer | nil}`,
   a coverage being `%{"location_code", "requested", "reused"}`, or the keyword
   API's `{:error, reason}` (batches fetched before it stay in the ledger and
   their Metrics stay stored).
   """
   def fetch(%Run{} = run) do
     with {:ok, city_location} <- city_location(run),
-         {:ok, country_coverage} <- cover(run, run.location_code),
+         {:ok, country_coverage} <- cover(run, Run.market_location_code(run)),
          {:ok, city_coverage} <- cover_city(run, city_location) do
       {:ok,
        %{
@@ -107,7 +111,8 @@ defmodule Dirmoon.Phrases.Volumes do
   end
 
   defp fetch_batch(run, location_code, phrases) do
-    request = %{phrases: Enum.map(phrases, & &1.phrase), location_code: location_code, language_code: run.language_code}
+    request =
+      Markets.with_location(%{phrases: Enum.map(phrases, & &1.phrase), language_code: run.language_code}, location_code)
 
     with {:ok, fetched} <-
            LedgerRows.fetch(run, %{operation: "search_volumes", request: request}, &DataForSEO.search_volumes/1),
@@ -117,6 +122,10 @@ defmodule Dirmoon.Phrases.Volumes do
   end
 
   defp result_line(_run, :not_found), do: @city_not_found_result
-  defp result_line(run, nil), do: "#{run.country_name}, #{@trend_suffix}"
+
+  defp result_line(run, nil) do
+    if Run.whole_world?(run), do: @worldwide_result, else: "#{run.country_name}, #{@trend_suffix}"
+  end
+
   defp result_line(run, _city_location), do: "#{run.country_name} and #{run.city}, #{@trend_suffix}"
 end

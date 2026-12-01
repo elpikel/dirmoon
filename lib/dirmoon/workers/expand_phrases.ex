@@ -9,4 +9,7 @@ defmodule Dirmoon.Workers.ExpandPhrases do
 
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 2, &Expansion.expand/1)
+
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
 end

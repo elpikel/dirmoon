@@ -50,6 +50,9 @@ defmodule Dirmoon.Workers.MatchSitePages do
     end
   end
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
+
   defp act(:ready, %{site_scan: site_scan} = context), do: site_scan |> match_safely() |> settle(context)
   defp act(:never, _context), do: :ok
 

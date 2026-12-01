@@ -100,9 +100,9 @@ defmodule Dirmoon.Research.RunTest do
   end
 
   test "results stay ready while a Brief is written or after Step 8 failed" do
-    after_scoring = Map.new(1..7, &{&1, :done})
-    writing = build(:run, status: :running, steps: after_scoring |> Map.put(8, :running) |> build_run_steps())
-    failed = build(:run, status: :failed, steps: after_scoring |> Map.put(8, :failed) |> build_run_steps())
+    after_recommendations = Map.new(1..7, &{&1, :done})
+    writing = build(:run, status: :running, steps: after_recommendations |> Map.put(8, :running) |> build_run_steps())
+    failed = build(:run, status: :failed, steps: after_recommendations |> Map.put(8, :failed) |> build_run_steps())
 
     assert Run.results_ready?(writing)
     assert Run.results_ready?(failed)
@@ -119,15 +119,70 @@ defmodule Dirmoon.Research.RunTest do
   end
 
   test "a Niche can be chosen once results are ready and the run isn't stopped" do
-    after_scoring = build_run_steps(Map.new(1..7, &{&1, :done}))
-    awaiting = build(:run, status: :awaiting_choice, steps: after_scoring)
-    stopped = build(:run, status: :stopped, steps: after_scoring)
+    after_recommendations = build_run_steps(Map.new(1..7, &{&1, :done}))
+    awaiting = build(:run, status: :awaiting_choice, steps: after_recommendations)
+    stopped = build(:run, status: :stopped, steps: after_recommendations)
 
-    before_scoring =
+    before_recommendations =
       build(:run, status: :running, steps: 1..6 |> Map.new(&{&1, :done}) |> Map.put(7, :running) |> build_run_steps())
 
     assert Run.choosable?(awaiting)
     refute Run.choosable?(stopped)
-    refute Run.choosable?(before_scoring)
+    refute Run.choosable?(before_recommendations)
+  end
+
+  test "a run with no country is the whole world; its Metrics are kept under the reserved world location" do
+    whole_world = build(:whole_world_run)
+    country = build(:run)
+
+    assert Run.whole_world?(whole_world)
+    refute Run.whole_world?(country)
+    assert Run.market_location_code(whole_world) == Dirmoon.Markets.world_location_code()
+    assert Run.market_location_code(country) == country.location_code
+  end
+
+  test "a country code means the whole world when it is missing or the form's empty choice" do
+    assert Run.whole_world_country_code?(nil)
+    assert Run.whole_world_country_code?("")
+    refute Run.whole_world_country_code?(build(:run).country_code)
+  end
+
+  test "Google's first page is read in the city, else the country, else the whole-world run's first-page country" do
+    whole_world = build(:whole_world_run)
+    country = build(:run)
+    city = build(:run, city: "Gdańsk", city_location_code: 1_000_321)
+
+    assert Run.first_page_location_code(whole_world) == whole_world.first_page_location_code
+    assert Run.first_page_location_code(country) == country.location_code
+    assert Run.first_page_location_code(city) == 1_000_321
+  end
+
+  test "the database refuses a run with only part of its country" do
+    error = assert_raise Ecto.ConstraintError, fn -> insert(:run, country_name: nil) end
+
+    assert error.constraint == "research_runs_country_all_or_none"
+  end
+
+  test "the database refuses a city on a whole-world run" do
+    error = assert_raise Ecto.ConstraintError, fn -> insert(:whole_world_run, city: "Gdańsk") end
+
+    assert error.constraint == "research_runs_city_needs_country"
+  end
+
+  test "the database refuses a whole-world run without its first-page country, and a country run with one" do
+    without = assert_raise Ecto.ConstraintError, fn -> insert(:whole_world_run, first_page_location_code: nil) end
+    with_one = assert_raise Ecto.ConstraintError, fn -> insert(:run, first_page_country_code: "US") end
+
+    assert without.constraint == "research_runs_first_page_country_only_for_whole_world"
+    assert with_one.constraint == "research_runs_first_page_country_only_for_whole_world"
+  end
+
+  test "the database refuses an Existing Site run with no country" do
+    error =
+      assert_raise Ecto.ConstraintError, fn ->
+        insert(:whole_world_run, mode: :existing_site, domain: "kkadwokat.pl")
+      end
+
+    assert error.constraint == "research_runs_country_required_for_existing_site"
   end
 end

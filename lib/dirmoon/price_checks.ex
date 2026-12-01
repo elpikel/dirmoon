@@ -17,6 +17,7 @@ defmodule Dirmoon.PriceChecks do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
   alias Dirmoon.Competition.SerpAssessment
+  alias Dirmoon.LiveJobs
   alias Dirmoon.Niches
   alias Dirmoon.Niches.Niche
   alias Dirmoon.PriceChecks.CompetitorPage
@@ -140,6 +141,36 @@ defmodule Dirmoon.PriceChecks do
   def fail(%PriceCheck{} = price_check, reason) when is_binary(reason),
     do: settle(price_check, %{status: :failed, error: reason})
 
+  @doc """
+  Fails every `:checking` Price Check whose
+  `Dirmoon.Workers.CheckCompetitorPrices` job will never run again
+  (`Dirmoon.LiveJobs.any?/2`): `Oban.Lifeline` discarded it after a restart
+  left it `executing` at its last attempt, Oban killed it on its last
+  attempt, or it was cancelled or deleted. The check becomes `:failed` with
+  `reason`, so the Niche detail offers to check again (`start/2`). The
+  checking checks are locked (`FOR NO KEY UPDATE`) while their jobs are
+  looked up and they change, so a `start/2` in between waits; subscribers
+  are told after it commits. Returns `:ok`.
+  """
+  def fail_orphaned(reason) when is_binary(reason) do
+    {:ok, failed_checks} =
+      Repo.transact(fn ->
+        failed_checks =
+          PriceCheck
+          |> from(as: :price_check)
+          |> where([price_check: price_check], price_check.status == ^:checking)
+          |> order_by([price_check: price_check], asc: price_check.id)
+          |> lock("FOR NO KEY UPDATE")
+          |> Repo.all()
+          |> Enum.reject(&check_job_live?/1)
+          |> Enum.map(&(&1 |> Ecto.Changeset.change(status: :failed, error: reason) |> Repo.update!()))
+
+        {:ok, failed_checks}
+      end)
+
+    Enum.each(failed_checks, &broadcast_updated/1)
+  end
+
   @doc "Subscribes the caller to the Price Checks of a run already resolved through the Scope."
   def subscribe(%Run{} = run), do: Phoenix.PubSub.subscribe(Dirmoon.PubSub, topic(run.id))
 
@@ -199,6 +230,9 @@ defmodule Dirmoon.PriceChecks do
 
     broadcast_updated(price_check)
   end
+
+  defp check_job_live?(%PriceCheck{id: price_check_id}),
+    do: LiveJobs.any?([CheckCompetitorPrices], %{price_check_id: price_check_id})
 
   defp with_domain(%{url: url, position: position}) when is_binary(url) do
     case URI.parse(url) do

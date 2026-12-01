@@ -1,10 +1,10 @@
 # dirmoon
 
-dirmoon turns a plain-language business description into a ranked list of search niches worth going after, and writes a Brief for the one the owner picks: the plan and the text of one page, which the owner hands to whoever builds their site. dirmoon does not build, host or publish the page. It exists to answer "does anyone search for this?" before anything is built.
+dirmoon turns a plain-language business description into a ranked list of search niches worth going after: whether people search for the idea, which niches to go for, which are harder and which to skip, and who is on Google's first page. It validates the business idea and nothing more: it writes no Brief any more (the code stays, unreachable from the app) and builds, hosts or publishes no page. It exists to answer "does anyone search for this?" before anything is built.
 
 ## Language
 
-The terms below are internal (code, schemas, docs); readers never see them. Screens, emails and the landing page say instead: Niche → "topic" ("need" once named on the screen), Phrase → "search" or "what people type into Google", Rejected Phrases → "Searches I left out", Seed → "starting ideas" / "starting searches", Volume → "how many times a month people type it" ("typed N times a month"), CPC → "what businesses pay Google for one ad click" ("ad click price"), SERP / top 10 → "Google's first page", Score → "rating N out of 10", Competition Verdict → weak / medium / strong plus what it means ("easy to get onto Google's first page", "possible, but not at once", "hard to get onto Google's first page"), Brief → "brief", explained on first use as the plan and the text for one page; only the landing hero, title and meta description keep "niche finder", "monthly search volume" and "keyword competition" for search engines, explained in passing.
+The terms below are internal (code, schemas, docs); readers never see them. Screens, emails and the landing page say instead: Niche → "topic" ("need" once named on the screen), Phrase → "search" or "what people type into Google", Rejected Phrases → "Searches I left out", Seed → "starting ideas" / "starting searches", Volume → "how many times a month people type it" ("typed N times a month"), CPC → "what businesses pay Google for one ad click" ("ad click price"), SERP / top 10 → "Google's first page", Competition Verdict → what it means for a page ("A good page can get onto it.", "Getting onto it is possible, but not at once.", "Getting onto it will be hard and slow."), Demand → "typed N times a month", Recommendation → the groups "Go for these", "Harder to get onto Google's first page" and "Skip: almost nobody searches" ("Don't spend time on these" on the answer view) and the labels "Best chance" (Start Here, left off its card on the answer view, whose heading says it) or "Good chance" (Go), "Possible, but not at once", "Hard to get in" or "First page not checked" (Harder) and "Don't spend time on this" (Skip), Answer → "The answer", Start Here → "Your best chance" ("Your best chance, though not an easy one" when it is Harder; the topics after it are "Other topics worth going after"), Awaiting Choice → "Done"; Brief and Page appear on no screen, email or the landing page (the former screen word "page plan" is gone with them); only the landing hero, title and meta description keep "niche finder", "monthly search volume" and "keyword competition" for search engines, explained in passing.
 
 ### Tenancy
 
@@ -25,29 +25,26 @@ _Avoid_: Registration, waitlist
 ### Research
 
 **Research Run**:
-One pass of the pipeline for one business description, in one Mode, for one Market and optionally one city. Stored in `research_runs`, with the Market's country and language names copied onto the run when it starts.
+One pass of the pipeline for one business description, in one Mode, for one Market and optionally one city. Stored in `research_runs`, with the Market's country and language names copied onto the run when it starts; a run with no country (the whole world) stores instead the country its Google first pages are read from.
 _Avoid_: Job, search, analysis, project
 
 **Market**:
-The country and language a Research Run targets, chosen separately on the new research screen: a country from the Google Ads locations of type Country (its ISO code, the keyword API's location code and its name) and a language the keyword API accepts. Both lists come from DataForSEO, are stored in `market_countries` and `market_languages`, and are fetched again once older than a configured number of days. A first run starts in the United States, in English; later runs start in the Market of the Account's latest run.
+The country and language a Research Run targets, chosen separately on the new research screen: a country from the Google Ads locations of type Country (its ISO code, the keyword API's location code and its name) and a language the keyword API accepts. Both lists come from DataForSEO, are stored in `market_countries` and `market_languages`, and are fetched again once older than a configured number of days. The country is optional: no country means the whole world ("Whole world" on screen), whose searches are counted worldwide; such a run has no city, can't be an Existing Site, and, since Google has no worldwide first page, reads its first pages as seen from one configured country (`first_page_country_for_world`), which is stored on the run when it starts. A first run starts in the United States, in English; later runs start in the Market of the Account's latest run, the whole world included.
 _Avoid_: Locale, region
 
 **Mode**:
-Which kind of business a Research Run is for: **New Idea** (nothing exists yet) or **Existing Site** (a site with a domain, which also gets a Site Scan).
+Which kind of business a Research Run is for: **New Idea** (nothing exists yet) or **Existing Site** (a site with a domain, which also gets a Site Scan). A research started from the new research form is always a New Idea; Existing Site runs can no longer be started from the app, and the ones already stored still open.
 
 **Step**:
-One of the eight parts of a Research Run (Seeds, Expansion, Volumes, Filter and Group, Competition, Current Positions, Scoring, Brief), each with its own status and stored output. Steps 1–7 follow each other on their own; Step 8 starts only when the owner chooses a Niche.
+One of the eight parts of a Research Run (Seeds, Expansion, Volumes, Filter and Group, Competition, Current Positions, Recommendations, Brief), each with its own status and stored output. Steps 1–7 follow each other on their own and are the seven the run screen shows. Step 8 exists in code only: it started when the owner chose a Niche, which the app no longer offers, and a stored Step 8 is never shown.
 _Avoid_: Stage, phase, task
 
 **Step Group**:
-One of the four groups the eight Steps are shown in: Phrases (Steps 1–2), Demand (3–4), Competition (5–7), Brief (8).
+One of the four groups the eight Steps fall into: Phrases (Steps 1–2), Demand (3–4), Competition (5–7), Brief (8, never shown).
 _Avoid_: Stage
 
 **Awaiting Choice**:
-The state of a Research Run whose Niches are scored and which is waiting for the owner to choose one.
-
-**Priority Service**:
-One of up to five things the business earns on, given as input to narrow the results.
+The state of a Research Run whose Steps 1–7 are done. The name is from when the owner then chose a Niche for a Brief; the app no longer offers that choice, so every screen shows this state as finished ("Done", "The research is done.").
 
 ### Phrases
 
@@ -62,19 +59,19 @@ A search phrase guessed by the LLM from the business description, used only as i
 Turning Seeds into the few hundred Phrases people really type, through the keyword API.
 
 **Volume**:
-Monthly searches for a Phrase in a location: the country, and the city when given. Shared across Accounts and reused for 30 days.
+Monthly searches for a Phrase in a location: the country, and the city when given, or the whole world for a run with no country. Shared across Accounts and reused for 30 days.
 
 **CPC**:
 What advertisers pay per click on a Phrase; the sign that the traffic is worth money. Shown in USD, as the keyword API returns it.
 
 **Trend**:
-A Phrase's Volume over the last 12 months.
+A Phrase's Volume over the last 12 months. A Niche's trend sums its kept Phrases' Trends month by month (near-identical Phrases once), keeping only the months all of them cover, at most twelve.
 
 **Metrics**:
-A Phrase's Volume, CPC and Trend in one location, as last fetched: one row per Phrase and location (`keyword_metrics`), shared across Accounts and reused for 30 days.
+A Phrase's Volume, CPC and Trend in one location, as last fetched: one row per Phrase and location (`keyword_metrics`), shared across Accounts and reused for 30 days. Worldwide Metrics are one more location, kept under a reserved location code no real place has.
 
 **Rejected Phrase**:
-A Phrase the filter step dropped from a Research Run, kept with its reason: outside the business, left out of every Niche, or beyond the limit of Phrases analysed.
+A Phrase dropped from a Research Run, kept with its reason: by the filter step, as outside the business, left out of every Niche, or beyond the limit of Phrases analysed; or by the competition check, when Google's first page couldn't be read for it ("Google's first page couldn't be read for this search"). A Niche left with no kept Phrase is no longer listed.
 
 ### Competition
 
@@ -85,7 +82,7 @@ Google's top 10 results for a Phrase in a location on a given date: position, ad
 The label a Research Run gives a top-10 result: direct competitor, directory, forum, portal or blog. Blogs, forums and directories are the weak types; many of them on the first page make a Niche attractive.
 
 **SERP Assessment**:
-One Research Run's judgement of a SERP Snapshot: the Page Type of each result and the Competition Verdict. It depends on the business, so it is never shared.
+One Research Run's judgement of a SERP Snapshot: the Page Type of each result and the Competition Verdict. It depends on the business, so it is never shared. A Phrase picked for the check whose first page the keyword API couldn't fetch gets none: it becomes a Rejected Phrase.
 
 **Competition Verdict**:
 How hard a top 10 is to break into: **weak** (weak Page Types hold more than half), **strong** (direct competitors hold more than half, or five or more places) or **medium**.
@@ -128,14 +125,25 @@ How many other sites link to a site, as DataForSEO's own link index knows: an ap
 ### Niches
 
 **Niche**:
-A set of Phrases that share an intent, scored and offered to the owner as one thing to go after. Stored in `clusters`.
+A set of Phrases that share an intent, offered to the owner with its Recommendation as one thing to go after. Stored in `clusters`.
 _Avoid_: Cluster (outside the table name), topic, group, segment
 
-**Score**:
-A Niche's 0–10 rating, built from Volume, CPC and the weakness of the competition.
-
 **Worth Going After**:
-A Niche with a Score of 4 or more. The results lead with these and fold the rest away.
+A Niche still on offer (proposed or chosen, not rejected) whose Recommendation is Go or Harder.
+
+**Demand**:
+How many times a month people type a Niche's kept Phrases in the place the run is judged on, a missing Volume counting as none. The place is decided once per run: the city when the run names one and at least one of its kept Phrases has a city Volume, otherwise the country; on a city run a Niche with no city Volume then has a Demand of 0. A run with no country is judged on the whole world, on its worldwide Volumes. Phrases with the same Volume, CPC and Trend are counted once, because the keyword API reports one figure for near-identical searches.
+_Avoid_: Popularity
+
+**Recommendation**:
+What dirmoon says to do about a Niche, worked out when shown from its Demand and its pooled Competition Verdict, never stored and never written by the LLM: **Go** (Demand at or above the skip cut-off and a weak verdict), **Harder** (the same Demand with a medium or strong verdict, or a first page none of whose Phrases was checked) or **Skip** (Demand below the cut-off, whatever the competition). The cut-off is configured, with a lower one for a run judged on its city; a run judged on the whole world uses the country cut-off (there is no worldwide one). Niches are ranked Go, Harder, Skip, and within each by Demand times the share of first-page results a business's page can beat (checked ones first, then the model's order).
+_Avoid_: Grade
+
+**Answer**:
+What the results say about the whole business idea, worked out when shown from the summed Demand of the Niches still on offer: almost nobody searches for it (below the skip cut-off), people search for it but not many (below the configured "many" cut-off, lower for a city, the country's for the whole world), people search for it, or there is no Niche left to choose. Built from counts, never by the LLM.
+
+**Start Here**:
+The one Niche the results tell the owner to begin with: the first Go Niche still on offer in rank order, or the first Harder one when there is none; with neither there is none.
 
 **Reading**:
 The LLM's two-sentence comment on a Niche, written in Step 4: what the people searching it want. Only a Niche has a Reading; a run's view of a top 10 is a SERP Assessment.
@@ -144,21 +152,21 @@ The LLM's two-sentence comment on a Niche, written in Step 4: what the people se
 A Niche Step 4 proposed that the owner has neither chosen nor rejected; every Niche starts proposed.
 
 **Chosen Niche**:
-A Niche the owner picked to get a Brief. A Research Run can have several, chosen one at a time.
+A Niche the owner picked to get a Brief. A Research Run can have several, chosen one at a time. A Niche can no longer be chosen from the app; Chosen Niches already stored stay chosen.
 
 **Rejected Niche**:
-A Niche the owner dropped from the results.
+A Niche the owner dropped from the results. It can no longer be done from the app; stored ones stay hidden.
 
 ### Output
 
 **Brief**:
-The plan and the text of one page about the Chosen Niche, written by Step 8 in the market language for the owner to hand to whoever builds their site: title, H1, URL slug, intro, sections as customer questions with their answers, the Short Answer, the Phrases to cover, and the business details the owner fills in. dirmoon builds no page from it.
+The plan and the text of one page about the Chosen Niche, written by Step 8 in the market language: title, H1, URL slug, intro, sections as customer questions with their answers, the Short Answer, the Phrases to cover, and the business details the owner fills in. dirmoon builds no page from it. A Brief can no longer be started from the app, and stored ones are not shown (the code stays, unreachable).
 
 **Short Answer**:
 The one-sentence direct answer to a Brief's first question, for the top of the page.
 
 **Page**:
-The record that holds one Chosen Niche's Brief, with its status while Step 8 writes it (writing, ready, failed). Stored in `pages`, one per Chosen Niche; the owner sees it as a brief. It is not a web page: dirmoon builds, hosts and publishes none.
+The record that holds one Chosen Niche's Brief, with its status while Step 8 writes it (writing, ready, failed). Stored in `pages`, one per Chosen Niche. Stored Pages stay in the database but no screen shows or links them. It is not a web page: dirmoon builds, hosts and publishes none.
 _Avoid_: Produced page, Landing page (for the record), article, post
 
 **Demo Data**:
@@ -168,7 +176,7 @@ Obviously synthetic output from a demo adapter (the LLM and the keyword API only
 Bracketed upper-case English text (`[PRICE]`, `[PHONE]`, `[BUSINESS NAME]`) marking a value the business owner must supply; the generator never fills it in, and a price, phone, e-mail or address the LLM writes is replaced by one.
 
 **API Cost**:
-What a Research Run has itself spent on paid API requests, in USD, shown on the run. Shared market data it reused and requests it had already paid for add nothing.
+What a Research Run has itself spent on paid API requests, in USD, recorded for every run and never shown on a screen, to any Account; the owner looks it up from the console. Shared market data it reused and requests it had already paid for add nothing.
 
 ### Paying
 
@@ -186,10 +194,10 @@ A number of researches an Account has paid for, one row per payment Stripe confi
 _Avoid_: Credit, balance
 
 **Research Cap**:
-How many Briefs and how many Price Checks one Research Run includes (configured). Applies to every run, an Unpaid Access Account's too. A failed Brief doesn't count; a failed Price Check does, but running it again is always allowed.
+How many Briefs and how many Price Checks one Research Run includes (configured). Applies to every run, an Unpaid Access Account's too. A failed Brief doesn't count; a failed Price Check does, but running it again is always allowed. Only the Price Check cap is shown (on the Plan screen) or reachable; the Brief cap (`briefs_per_research`) stays in config and code but is shown nowhere, since a Brief can no longer be started.
 
 **Unpaid Access**:
-A mark on an Account that lets it start Research Runs without an Allowance: the owner's own Account, a tester's. Only the owner sets it, from the server console; in dev every Account signed up after the paying change gets it.
+A mark on an Account that lets it start Research Runs without an Allowance: the owner's own Account, a tester's. Only the owner sets it, from the server console; in dev, and in production while payments are off, every Account signed up after the paying change gets it.
 _Avoid_: Free plan, trial
 
 **Stripe Event**:

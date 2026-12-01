@@ -16,6 +16,7 @@ defmodule Dirmoon.Research do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
   alias Dirmoon.Billing.Allowance
+  alias Dirmoon.LiveJobs
   alias Dirmoon.Markets
   alias Dirmoon.Repo
   alias Dirmoon.Research.ApiRequest
@@ -29,6 +30,7 @@ defmodule Dirmoon.Research do
   @list_limit 50
   @id_range 1..9_223_372_036_854_775_807
   @cancellable_job_states ~w(available scheduled retryable)
+  @step_workers Enum.map(Steps.all(), & &1.worker)
 
   @doc """
   A changeset of a new run's input, for the form. The chosen country and
@@ -153,7 +155,50 @@ defmodule Dirmoon.Research do
   end
 
   @doc """
-  The run's API Cost in USD: the sum of its recorded paid requests.
+  Fails every running run that no Step job will move on any more: no job
+  of a Step worker for the run is still to run or running
+  (`Dirmoon.LiveJobs.any?/2`). That happens when a restart or deploy left
+  the job `executing` and `Oban.Lifeline` discarded it at its last attempt,
+  when Oban killed it on its last attempt, or when it was cancelled or
+  deleted. A running run always has such a job otherwise: each Step's job
+  enqueues the next one before it ends.
+
+  The Step it was at (the one at work or queued, else the first of Steps
+  1–7 not done or skipped) becomes `failed` with `reason`, and the run
+  `failed`, as when a Step fails on its last attempt, so the owner resumes
+  it from the run screen. A run with no such Step (Steps 1–7 finished,
+  none queued) settles as `Dirmoon.Research.Pipeline.advance/1` does.
+  The running runs are locked (`FOR NO KEY UPDATE`, which holds off
+  `lock_run!/1` but not the rows a Step job inserts) while their jobs are
+  looked up and they change, so a stop, resume or Niche choice in between
+  waits; subscribers are told after it commits.
+
+  Returns the failed Steps as `%{run_id:, step_number:}`.
+  """
+  def fail_orphaned_runs(reason) when is_binary(reason) do
+    {:ok, outcomes} =
+      Repo.transact(fn ->
+        orphaned_runs =
+          Run
+          |> from(as: :run)
+          |> where([run: run], run.status == ^:running)
+          |> order_by([run: run], asc: run.id)
+          |> lock("FOR NO KEY UPDATE")
+          |> Repo.all()
+          |> Enum.reject(&step_job_live?/1)
+          |> Repo.preload(steps: RunStep.ordered_by_number())
+
+        {:ok, Enum.map(orphaned_runs, &fail_interrupted_step(&1, reason))}
+      end)
+
+    Enum.flat_map(outcomes, &announce_orphan_outcome/1)
+  end
+
+  @doc """
+  The run's API Cost in USD: the sum of its recorded paid requests. No
+  screen shows it; the owner reads it from the console:
+
+      bin/dirmoon rpc 'IO.inspect(Dirmoon.Research.run_cost(Dirmoon.Repo.get!(Dirmoon.Research.Run, RUN_ID)))'
   """
   def run_cost(%Run{id: run_id}) do
     ApiRequest
@@ -161,57 +206,6 @@ defmodule Dirmoon.Research do
     |> where([api_request: api_request], api_request.run_id == ^run_id)
     |> select([api_request: api_request], coalesce(sum(api_request.cost), 0))
     |> Repo.one()
-  end
-
-  @doc """
-  The API Costs in USD of several runs already resolved through the Scope,
-  in one grouped query: a map of run id to cost, zero for a run with no
-  recorded requests.
-  """
-  def run_costs(runs) when is_list(runs) do
-    run_ids = Enum.map(runs, fn %Run{id: run_id} -> run_id end)
-
-    recorded_costs =
-      ApiRequest
-      |> from(as: :api_request)
-      |> where([api_request: api_request], api_request.run_id in ^run_ids)
-      |> group_by([api_request: api_request], api_request.run_id)
-      |> select([api_request: api_request], %{run_id: api_request.run_id, cost: sum(api_request.cost)})
-      |> Repo.all()
-      |> Map.new(fn %{run_id: run_id, cost: cost} -> {run_id, cost} end)
-
-    Map.new(run_ids, &{&1, Map.get(recorded_costs, &1, Decimal.new(0))})
-  end
-
-  @doc """
-  The estimated API Cost in USD of a run, before it starts, from the
-  per-request prices in `config :dirmoon, :cost_estimates`: one phrase ideas
-  request, one search volumes request for the country and one more for a
-  city, one SERP request per checked Phrase (`serp_phrase_limit`) and the LLM
-  allowance. An Existing Site run adds Step 6's ranked phrases request, at
-  its price per request plus its price per phrase for `ranked_phrases_limit`
-  phrases, and its Site Scan's indexed page count
-  and Business Profile lookup, one request each (PageSpeed is free), and
-  its linking sites request for the one domain, at its price per request
-  plus its price per domain. A Price Check is started on demand, so none of
-  its requests (the LLM's, the competitors' linking sites) is in the
-  estimate.
-  """
-  def estimated_cost(%{city?: city?, mode: mode}) when is_boolean(city?) do
-    prices = Application.fetch_env!(:dirmoon, :cost_estimates)
-    volume_requests = if city?, do: 2, else: 1
-
-    Enum.reduce(
-      [
-        price(prices, :phrase_ideas),
-        prices |> price(:search_volumes) |> Decimal.mult(volume_requests),
-        prices |> price(:serp_top10) |> Decimal.mult(Application.fetch_env!(:dirmoon, :serp_phrase_limit)),
-        price(prices, :llm_allowance),
-        site_estimate(prices, mode)
-      ],
-      Decimal.new(0),
-      &Decimal.add/2
-    )
   end
 
   @doc """
@@ -389,20 +383,29 @@ defmodule Dirmoon.Research do
     {:ok, run |> Repo.reload!() |> Repo.preload(steps: RunStep.ordered_by_number())}
   end
 
-  defp price(prices, request), do: prices |> Map.fetch!(request) |> Decimal.new()
+  defp step_job_live?(%Run{id: run_id}), do: LiveJobs.any?(@step_workers, %{run_id: run_id})
 
-  defp site_estimate(prices, :existing_site) do
-    prices
-    |> price(:ranked_phrases_per_phrase)
-    |> Decimal.mult(Application.fetch_env!(:dirmoon, :ranked_phrases_limit))
-    |> Decimal.add(price(prices, :ranked_phrases_request))
-    |> Decimal.add(price(prices, :indexed_page_count))
-    |> Decimal.add(price(prices, :business_profile))
-    |> Decimal.add(price(prices, :linking_sites_request))
-    |> Decimal.add(price(prices, :linking_sites_per_domain))
+  defp fail_interrupted_step(%Run{steps: steps} = run, reason) do
+    case Enum.find(steps, &RunStep.in_progress?/1) ||
+           Enum.find(steps, &(Steps.auto_chained?(&1.number) and not RunStep.finished?(&1))) do
+      nil ->
+        %{run: run, failed_step: nil}
+
+      %RunStep{} = step ->
+        run |> Ecto.Changeset.change(status: :failed) |> Repo.update!()
+        %{run: run, failed_step: step |> RunStep.fail_changeset(reason) |> Repo.update!()}
+    end
   end
 
-  defp site_estimate(_prices, _new_idea_or_not_chosen), do: Decimal.new(0)
+  defp announce_orphan_outcome(%{run: run, failed_step: nil}) do
+    :ok = Pipeline.advance(run)
+    []
+  end
+
+  defp announce_orphan_outcome(%{run: run, failed_step: %RunStep{number: number}}) do
+    broadcast_run_updated(run)
+    [%{run_id: run.id, step_number: number}]
+  end
 
   defp topic(run_or_id), do: "run:#{run_id(run_or_id)}"
 

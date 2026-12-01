@@ -60,4 +60,26 @@ defmodule Dirmoon.Competition.SerpAssessment do
 
   @doc "The name of each Page Type for one result (`blog` → \"guide or blog\")."
   def page_type_names, do: @page_type_names
+
+  @doc """
+  The weak Page Types in one list for a sentence, each name split at its own
+  "and"/"or" and the last joined by `conjunction`: `weak_page_types_phrase(:and, :plural)`
+  → "guides, blogs, forums and business directories", `(:or, :singular)` →
+  "guide, blog, forum or business directory".
+  """
+  def weak_page_types_phrase(conjunction, number) when conjunction in [:and, :or] and number in [:singular, :plural] do
+    names = names_by_number(number)
+
+    @weak_page_types
+    |> Enum.flat_map(&(names |> Map.fetch!(&1) |> String.split([" and ", " or "])))
+    |> join_with(conjunction)
+  end
+
+  defp names_by_number(:singular), do: @page_type_names
+  defp names_by_number(:plural), do: @page_type_plurals
+
+  defp join_with([_first, _second | _rest] = words, conjunction) do
+    {init, [last]} = Enum.split(words, -1)
+    Enum.join(init, ", ") <> " #{conjunction} " <> last
+  end
 end

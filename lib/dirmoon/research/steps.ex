@@ -3,6 +3,9 @@ defmodule Dirmoon.Research.Steps do
   The eight Steps of a Research Run as data: number, key, name, the
   Oban worker that runs it, the Modes it applies to, and whether it follows
   the previous Step on its own (Steps 1–7) or waits for the user (8).
+
+  The app shows Steps 1–7 only (`shown/0`): Step 8, the Brief, can no longer
+  be started from the app, and a stored one is never shown.
   """
 
   @all_modes [:new_idea, :existing_site]
@@ -59,28 +62,36 @@ defmodule Dirmoon.Research.Steps do
     },
     %{
       number: 7,
-      key: :scoring,
-      name: "Rating",
-      worker: Dirmoon.Workers.ScoreNiches,
+      key: :recommendations,
+      name: "Which topics to go for",
+      worker: Dirmoon.Workers.RecommendNiches,
       modes: @all_modes,
       auto_chained?: true
     },
     %{
       number: 8,
       key: :brief,
-      name: "Brief",
+      name: "Page plan",
       worker: Dirmoon.Workers.WriteBrief,
       modes: @all_modes,
       auto_chained?: false
     }
   ]
 
+  @shown_steps Enum.filter(@steps, & &1.auto_chained?)
+  @shown_numbers Enum.map(@shown_steps, & &1.number)
   @numbers Enum.map(@steps, & &1.number)
   @numbers_by_key Map.new(@steps, &{&1.key, &1.number})
 
   def all, do: @steps
 
   def numbers, do: @numbers
+
+  @doc "The Steps the app shows, 1–7."
+  def shown, do: @shown_steps
+
+  @doc "Whether the app shows the Step with this number."
+  def shown?(number), do: number in @shown_numbers
 
   def get!(number) when number in @numbers do
     Enum.find(@steps, &(&1.number == number))

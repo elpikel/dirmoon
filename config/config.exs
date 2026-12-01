@@ -51,6 +51,20 @@ config :dirmoon, Dirmoon.LLM.OpenAI,
   }
 
 config :dirmoon, Dirmoon.Mailer, adapter: Swoosh.Adapters.Local
+
+# A research with no country (the whole world) counts searches worldwide, but Google has no worldwide first
+# page: its first pages are read as seen from this country (an ISO code from the stored country list).
+config :dirmoon, Dirmoon.Markets, first_page_country_for_world: "US"
+
+# Recommendation cut-offs: monthly searches below `skip_below` make a Niche Skip; `many_from` is where the
+# Answer says people search for the idea. The `city_` ones apply to a run judged on its city; a whole-world
+# run is judged with the country ones (there are no separate worldwide cut-offs).
+config :dirmoon, Dirmoon.Niches,
+  skip_below: 100,
+  city_skip_below: 10,
+  many_from: 10_000,
+  city_many_from: 1_000
+
 config :dirmoon, Dirmoon.PageSpeed.HTTP, base_url: "https://www.googleapis.com", req_options: []
 config :dirmoon, Dirmoon.Repo, types: Dirmoon.Repo.PostgrexTypes
 config :dirmoon, Dirmoon.WebPage.HTTP, req_options: []
@@ -71,8 +85,14 @@ config :dirmoon, DirmoonWeb.Endpoint,
 config :dirmoon, Oban,
   engine: Oban.Engines.Basic,
   repo: Dirmoon.Repo,
-  queues: [pipeline: 5, site_scan: 2, mail: 2],
-  plugins: [Oban.Plugins.Pruner]
+  queues: [pipeline: 5, site_scan: 2, mail: 2, maintenance: 1],
+  plugins: [Oban.Plugins.Pruner],
+  # A job a restart or deploy left `executing` runs again (or, at its last
+  # attempt, is discarded and its work failed by FailOrphanedWork). Must stay
+  # above every worker's `timeout/1` (30 minutes at most), so a job still at
+  # work is never rescued.
+  lifeline: [rescue_after: {35, :minutes}],
+  cron: [crontab: [{"* * * * *", Dirmoon.Workers.FailOrphanedWork}]]
 
 # The address sign-in emails are sent from. Production reads MAIL_FROM (config/runtime.exs).
 config :dirmoon, :mail_from, "contact@example.com"
@@ -102,24 +122,8 @@ config :dirmoon,
   grouping_phrase_limit: 400,
   serp_phrase_limit: 30,
   ranked_phrases_limit: 1000,
-  # Per-request USD prices for the estimate on the new research screen (unverified, see notes-dataforseo.md).
-  # Ranked phrases (DataForSEO Labs): per request plus per returned phrase. The Site Scan's indexed
-  # page count (a `site:` search, five times a SERP request) and Business Profile lookup: per request.
-  cost_estimates: %{
-    phrase_ideas: "0.09",
-    search_volumes: "0.09",
-    serp_top10: "0.002",
-    llm_allowance: "0",
-    ranked_phrases_request: "0.012",
-    ranked_phrases_per_phrase: "0.00012",
-    indexed_page_count: "0.01",
-    business_profile: "0.0054",
-    linking_sites_request: "0.024",
-    linking_sites_per_domain: "0.000036"
-  },
   serp_max_age_days: 30,
   market_lists_max_age_days: 30,
-  scoring_weights: %{volume: 0.4, cpc: 0.3, weakness: 0.3},
   generators: [timestamp_type: :utc_datetime]
 
 # Configure esbuild (the version is required)

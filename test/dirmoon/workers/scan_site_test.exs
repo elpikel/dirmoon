@@ -303,6 +303,10 @@ defmodule Dirmoon.Workers.ScanSiteTest do
     end
   end
 
+  test "a Site Scan job is stopped after 30 minutes; the pages it read stay stored" do
+    assert ScanSite.timeout(%Oban.Job{}) == to_timeout(minute: 30)
+  end
+
   defp crashes do
     [fn -> raise "the check broke" end, fn -> exit(:check_gone) end, fn -> throw(:check_gave_up) end]
   end

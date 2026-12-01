@@ -102,12 +102,12 @@ defmodule Dirmoon.SiteScans.FindingsTest do
   defp wrong_types, do: [nil, "tekst", 7, 0.5, true, ["tekst", 7, nil], %{"klucz" => "tekst"}, [%{"klucz" => 1}]]
 
   defp build_findings(scan) do
-    niche = build(:niche, id: ExMachina.sequence(:findings_niche_id, & &1), score: Decimal.new("6"))
+    niche = build(:niche, id: ExMachina.sequence(:findings_niche_id, & &1))
     phrase = build(:run_phrase, current_position: Decimal.new("14"), current_position_url: @home)
 
     Findings.build(%{
       scan: scan,
-      niches: [%{niche: niche, volume: 90, cpc: nil, competition: nil}],
+      niches: [%{niche: niche, demand: 90, cpc: nil, competition: nil, recommendation: :go}],
       phrases: [phrase],
       page_limit: 50
     })

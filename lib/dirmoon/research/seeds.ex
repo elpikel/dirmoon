@@ -64,7 +64,7 @@ defmodule Dirmoon.Research.Seeds do
       system: @system,
       prompt: prompt(run),
       schema: @schema,
-      input: %{description: run.description, city: run.city, priority_services: run.priority_services}
+      input: %{description: run.description, city: run.city}
     }
   end
 
@@ -72,10 +72,9 @@ defmodule Dirmoon.Research.Seeds do
     [
       "Business description:\n#{run.description}",
       mode_line(run),
-      "Country: #{run.country_name}. Market language: #{run.language_name}.",
+      "#{market_line(run)} Market language: #{run.language_name}.",
       "Give #{@minimum_seeds} to #{@maximum_seeds} seed phrases: short, in lower case, " <>
         "the way customers type them into Google, written in #{run.language_name}.",
-      priority_services_line(run.priority_services),
       city_line(run.city),
       "Also list the questions this business's customers ask, written in #{run.language_name}."
     ]
@@ -83,17 +82,14 @@ defmodule Dirmoon.Research.Seeds do
     |> Enum.join("\n\n")
   end
 
+  defp market_line(%Run{country_name: country_name} = run) do
+    if Run.whole_world?(run), do: "Market: the whole world, no single country.", else: "Country: #{country_name}."
+  end
+
   defp mode_line(%Run{mode: :existing_site, domain: domain}),
     do: "Mode: existing site, domain: #{HostName.to_unicode(domain)}."
 
   defp mode_line(%Run{mode: :new_idea}), do: "Mode: new idea, the business has no site yet."
-
-  defp priority_services_line([]), do: nil
-
-  defp priority_services_line(priority_services) do
-    "First give seed phrases about these services: #{Enum.join(priority_services, ", ")}. " <>
-      "Only then the other phrases."
-  end
 
   defp city_line(city) when city in [nil, ""], do: nil
 

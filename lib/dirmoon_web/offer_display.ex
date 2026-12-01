@@ -12,8 +12,6 @@ defmodule DirmoonWeb.OfferDisplay do
   # The landing page speaks to someone who hasn't used dirmoon yet: there a
   # research is a "validation", the word its headline uses.
   @validation_forms %{one: "validation", other: "validations"}
-  @brief_forms %{one: "brief", other: "briefs"}
-  @brief_explanation_forms %{one: "the plan and the text for one page", other: "the plan and the text for one page each"}
   @price_check_forms %{one: "competitor price check", other: "competitor price checks"}
 
   @doc """
@@ -48,15 +46,11 @@ defmodule DirmoonWeb.OfferDisplay do
   end
 
   @doc """
-  What one research includes: its Research Caps and, for an existing site,
-  the Site Scan.
+  What one research includes: its Price Check cap. The Brief cap
+  (`briefs_per_research`) is shown nowhere: the app no longer writes Briefs.
   """
-  def research_includes(%{briefs_per_research: briefs, price_checks_per_research: price_checks}) do
-    [
-      "Up to #{briefs} #{Format.plural(briefs, @brief_forms)}: #{Format.plural(briefs, @brief_explanation_forms)}",
-      "Up to #{price_checks} #{Format.plural(price_checks, @price_check_forms)}",
-      "For an existing site, a scan of your site"
-    ]
+  def research_includes(%{price_checks_per_research: price_checks}) do
+    ["Up to #{price_checks} #{Format.plural(price_checks, @price_check_forms)}"]
   end
 
   defp usd(price), do: "$" <> price

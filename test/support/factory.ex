@@ -99,9 +99,21 @@ defmodule Dirmoon.Factory do
       language_code: "pl",
       language_name: "Polish",
       location_code: 2616,
-      priority_services: [],
       status: :running
     }
+  end
+
+  def whole_world_run_factory do
+    struct!(run_factory(),
+      country_code: nil,
+      country_name: nil,
+      location_code: nil,
+      language_code: "en",
+      language_name: "English",
+      first_page_country_code: "US",
+      first_page_country_name: "United States",
+      first_page_location_code: 2840
+    )
   end
 
   def market_country_factory do

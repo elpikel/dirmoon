@@ -2,8 +2,8 @@ defmodule Dirmoon.Niches.Niche do
   @moduledoc """
   A Niche: a group of one Research Run's Phrases that share a search intent,
   as Step 4 proposed it, with the model's name, intent and two-sentence
-  reading. `position` is the order the model returned it in, used before
-  Step 7 sets the `score`. `phrase_count` is filled by
+  reading. `position` is the order the model returned it in. `phrase_count`
+  is filled by
   `Dirmoon.Niches.list_for_run/1`.
   """
   use Ecto.Schema
@@ -19,8 +19,6 @@ defmodule Dirmoon.Niches.Niche do
     field :name, :string
     field :intent, :string
     field :reading, :string
-    field :score, :decimal
-    field :score_components, :map
     field :status, Ecto.Enum, values: @statuses, default: :proposed
     field :position, :integer
     field :phrase_count, :integer, virtual: true

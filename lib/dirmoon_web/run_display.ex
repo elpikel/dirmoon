@@ -3,21 +3,31 @@ defmodule DirmoonWeb.RunDisplay do
   How a Research Run reads on screen, shared by the run screen (`RunLive`),
   the runs list (`RunsLive`), the results (`ResultsLive`) and its CSV
   export: its short description, Mode, Market, location and status labels, the
-  labels of its Steps' statuses and of competition verdicts, its date, and
-  the paths to the run, its results and a Niche's page.
+  labels of its Steps' statuses, the colours of competition verdicts, its date, and
+  the paths to the run and its results.
   """
   use DirmoonWeb, :verified_routes
 
-  alias Dirmoon.Pages.Page
   alias Dirmoon.Research.Run
 
   @short_description_length 48
+  @whole_world "Whole world"
+  @countries_named_with_the [
+    "Bahamas",
+    "Comoros",
+    "French Southern and Antarctic Lands",
+    "Gambia",
+    "Maldives",
+    "Netherlands",
+    "Philippines",
+    "Seychelles"
+  ]
 
   @status_labels %{
     running: "In progress",
     stopped: "Stopped",
     failed: "Failed",
-    awaiting_choice: "Awaiting choice"
+    awaiting_choice: "Done"
   }
 
   @mode_labels %{
@@ -32,18 +42,6 @@ defmodule DirmoonWeb.RunDisplay do
     queued: "Waiting",
     skipped: "Skipped",
     failed: "Failed"
-  }
-
-  @verdict_labels %{
-    weak: "Weak",
-    medium: "Medium",
-    strong: "Strong"
-  }
-
-  @verdict_meanings %{
-    weak: "easy to get onto Google's first page",
-    medium: "possible to get onto Google's first page, but not at once",
-    strong: "hard to get onto Google's first page"
   }
 
   @doc """
@@ -68,23 +66,60 @@ defmodule DirmoonWeb.RunDisplay do
   end
 
   @doc """
-  The run's country name, and its city when it has one ("Poland · Toruń").
+  The run's city when it has one, then its country name ("Toruń, Poland",
+  "Poland"); "Whole world" for a run with no country.
   """
   def location(%Run{city: city} = run) do
-    [run.country_name, city]
+    [city, country_label(run)]
     |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join(" · ")
+    |> Enum.join(", ")
   end
 
   @doc """
-  The run's Market: its country and language ("Poland · Polish"), as stored
-  on the run when it started.
+  Where and in what language the run looks: its location and language
+  ("Toruń, Poland · Polish", "Poland · Polish", "Whole world · English"),
+  as stored on the run when it started.
   """
-  def market(%Run{} = run), do: "#{run.country_name} · #{run.language_name}"
+  def market(%Run{} = run), do: "#{location(run)} · #{run.language_name}"
+
+  @doc """
+  Where the run's searches are counted, as the words after "People" in a
+  sentence, for the place it is judged on (`Dirmoon.Phrases.judged_place/1`):
+  "in Toruń", "in Poland", "in the United States" or "worldwide".
+  """
+  def place_phrase(:city, %Run{city: city}), do: "in #{city}"
+  def place_phrase(:country, %Run{country_name: country_name}), do: "in #{country_in_sentence(country_name)}"
+  def place_phrase(:world, %Run{}), do: "worldwide"
+
+  @doc """
+  What a whole-world run's figures cover, said where its first pages are
+  shown: searches are counted worldwide, but Google's first page is the
+  one people in the run's first-page country see. Nil for a country run.
+  """
+  def whole_world_note(%Run{first_page_country_name: first_page_country_name} = run) do
+    if Run.whole_world?(run) do
+      "Searches are counted worldwide. Google's first page is the one people in " <>
+        "#{country_in_sentence(first_page_country_name)} see."
+    end
+  end
+
+  @doc """
+  A country's name as it reads after "in": "the United States", "the
+  Netherlands", "the Bahamas", "Poland". A name starting with "The" keeps
+  its article in lower case. Names starting with "United", "Democratic
+  Republic" or "Republic of", or ending in "Republic" or "Islands" (a
+  trailing parenthetical aside), and a few others, take "the". Only for
+  use inside a sentence: the name shown on its own is never changed.
+  """
+  def country_in_sentence("The " <> name_after_article), do: "the #{name_after_article}"
+
+  def country_in_sentence(name) when is_binary(name) do
+    if takes_the?(name), do: "the #{name}", else: name
+  end
 
   @doc """
   The eyebrow line of a run's screens: its short description, country and
-  city ("Boat rental · Poland · Toruń").
+  city ("Boat rental · Toruń, Poland", "Boat rental · Whole world").
   """
   def context_line(%Run{description: description} = run) do
     [short_description(description), location(run)]
@@ -93,7 +128,7 @@ defmodule DirmoonWeb.RunDisplay do
   end
 
   @doc """
-  The label of a run's status ("In progress", "Awaiting choice"…), one for
+  The label of a run's status ("In progress", "Done"…), one for
   each of `Run.statuses/0`.
   """
   def status_label(status), do: Map.fetch!(@status_labels, status)
@@ -108,19 +143,6 @@ defmodule DirmoonWeb.RunDisplay do
   for each of `RunStep.statuses/0`; a queued Step reads as waiting.
   """
   def step_status_label(status), do: Map.fetch!(@step_status_labels, status)
-
-  @doc """
-  The word for a competition verdict ("Weak", "Medium", "Strong"),
-  one for each of `SerpAssessment.verdicts/0`.
-  """
-  def verdict_label(verdict), do: Map.fetch!(@verdict_labels, verdict)
-
-  @doc """
-  What a competition verdict means for the reader, in plain words
-  ("easy to get onto Google's first page"), one for each of
-  `SerpAssessment.verdicts/0`.
-  """
-  def verdict_meaning(verdict), do: Map.fetch!(@verdict_meanings, verdict)
 
   @doc """
   The text colour of a competition verdict in the app: weak in the accent,
@@ -150,8 +172,15 @@ defmodule DirmoonWeb.RunDisplay do
   """
   def results_path(%Run{} = run), do: ~p"/app/runs/#{run}/results"
 
-  @doc """
-  The path to a page's screen.
-  """
-  def page_path(%Page{} = page), do: ~p"/app/pages/#{page}"
+  defp country_label(%Run{country_name: country_name} = run) do
+    if Run.whole_world?(run), do: @whole_world, else: country_name
+  end
+
+  defp takes_the?(name) do
+    name_without_aside = String.replace(name, ~r/\s*\([^)]*\)$/u, "")
+
+    String.starts_with?(name_without_aside, ["United ", "Democratic Republic", "Republic of"]) or
+      String.ends_with?(name_without_aside, [" Republic", " Islands"]) or
+      name_without_aside in @countries_named_with_the
+  end
 end

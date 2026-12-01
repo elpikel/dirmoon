@@ -6,25 +6,12 @@ defmodule DirmoonWeb.ResultsLiveCapsOfOneTest do
 
   alias Dirmoon.Billing
 
-  test "choosing a topic once a research's only brief is used says it in the singular", %{conn: conn} do
-    cap_of_one(:briefs_per_research)
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    run = scored_run(scope)
-    insert(:page, run: run, status: :ready)
-    niche = insert(:niche, run: run, score: Decimal.new("6.0"))
-
-    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?niche=#{niche.id}")
-    view |> element("#choose-niche") |> render_click()
-
-    assert has_element?(view, "#flash-error", "This research's 1 brief is used, so I can't write another")
-  end
-
   test "asking for prices once a research's only price check is used says it in the singular", %{conn: conn} do
     cap_of_one(:price_checks_per_research)
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    run = scored_run(scope)
+    run = awaiting_choice_run(scope)
     insert(:price_check, run: run, status: :done)
-    niche = insert(:niche, run: run, score: Decimal.new("6.0"))
+    niche = insert(:niche, run: run)
     phrase = insert(:phrase)
     insert(:run_phrase, run: run, phrase: phrase, niche: niche)
     insert(:serp_assessment, run: run, phrase: phrase, labels: [%{"position" => 1, "page_type" => "direct_competitor"}])
@@ -45,7 +32,7 @@ defmodule DirmoonWeb.ResultsLiveCapsOfOneTest do
     on_exit(fn -> Application.put_env(:dirmoon, Billing, configured) end)
   end
 
-  defp scored_run(%{account: account}) do
+  defp awaiting_choice_run(%{account: account}) do
     steps = build_run_steps(Map.new(1..7, &{&1, :done}))
     insert(:run, account: account, status: :awaiting_choice, steps: steps)
   end

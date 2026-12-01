@@ -1,6 +1,6 @@
 # dirmoon: where it is and where it is going
 
-Written 27 November 2026; "Today" and stage 3 updated on 28 November 2026, when paid access was built, and "Today" and stage 4 again the same day, when the welcome emails were built. What dirmoon is today comes from the code and the README. The direction comes from the owner's answers on that day. The order of the stages and the items inside them are a proposal, marked as such, for the owner to change.
+Written 27 November 2026; "Today" and stage 3 updated on 28 November 2026, when paid access was built, and "Today" and stage 4 again the same day, when the welcome emails were built; "Today" and stage 2 updated on 30 November 2026, when the results screen started leading with the answer and the owner decided worldwide research and export; "Today" and stage 2 again on 1 December 2026, when worldwide research was built, and "Today" again that day, when page plans (Briefs) were removed from the app. What dirmoon is today comes from the code and the README. The direction comes from the owner's answers on that day. The order of the stages and the items inside them are a proposal, marked as such, for the owner to change.
 
 ## The direction, as the owner set it
 
@@ -16,11 +16,11 @@ dirmoon is built and tested, and is not live yet.
 
 What a person can do with it:
 
-- **Test an idea.** Describe a business in a sentence and pick a country (and a city). dirmoon finds what people really type into Google, how often, what an ad click costs and who holds Google's first page, groups that into Niches and scores each from 0 to 10.
+- **Test an idea.** Describe a business in a sentence and pick a country (and a city), or the whole world. dirmoon finds what people really type into Google, how often, what an ad click costs and who holds Google's first page, groups that into Niches, and answers plainly whether people search for the idea: it names one Niche to start with and sorts the rest into ones to go for, harder ones and ones to skip.
 - **Check what competitors charge.** For a Niche, dirmoon opens competitors' pages and lists the prices they publish.
-- **Get a Brief.** For the chosen Niche, dirmoon writes the plan and the text of one page, to hand to whoever builds the site.
-- **Check an existing site.** Paste the address and dirmoon reads up to 50 pages and says in plain English what to fix: whether Google can find and read the site, whether each page says what it offers, whether it works on a phone, whether it looks like a real business, and which searched topics have no page.
-- **Pay for it.** Buy one research for $10, or start the monthly plan, $49 for 10 researches a month, on Stripe's own pages. The "Plan" screen shows the researches left and the plan's state, and opens Stripe's page to change the card or cancel. Each research includes up to 3 briefs and up to 3 competitor price checks. Paying has never been run against Stripe.
+- **Get a Brief: no longer offered.** Since 1 December 2026 dirmoon only validates the idea: a Niche can't be chosen and no page plan is written or shown. The Brief code stays, unreachable, and stored Briefs stay in the database.
+- **Check an existing site: no longer offered.** Since 1 December 2026 the new research form asks for no website, so every research is a New Idea. The site reading (up to 50 pages, then what to fix in plain English) stays in the code and in Existing Site runs already stored, but can't be started.
+- **Pay for it.** Buy one research for $10, or start the monthly plan, $49 for 10 researches a month, on Stripe's own pages. The "Plan" screen shows the researches left and the plan's state, and opens Stripe's page to change the card or cancel. Each research includes up to 3 competitor price checks (the brief cap stays in config, shown nowhere). Paying has never been run against Stripe.
 - **Get two emails about using dirmoon.** A user who ticks the box when signing up gets a welcome one day later and four checks before building a business seven days later, once they have signed in. A link in each email stops them for good.
 
 How it works today, and what that limits:
@@ -28,7 +28,10 @@ How it works today, and what that limits:
 | Today | What it limits |
 |---|---|
 | Every research is started by hand and happens once | Nothing is checked again later; nobody is told when something changes |
-| Anyone can sign up, with an emailed link; every research is paid for, except in an Account the owner marks Unpaid Access, and each has a cap on briefs and price checks | Paying has never run against Stripe; one plan only; a refund in Stripe doesn't take a research back; no VAT is charged |
+| A research targets one country (and optionally a city) or the whole world | A whole-world research counts searches worldwide but reads Google's first page from one configured country (the United States), and its worldwide requests have never been sent to DataForSEO live |
+| Results live only on the results screen | They can't be shared, printed, emailed or opened in a spreadsheet |
+| Every research records what it cost dirmoon in API fees, and no screen shows it, to anyone | The owner reads a research's cost only from the server console or the database |
+| Anyone can sign up, with an emailed link; every research is paid for, except in an Account the owner marks Unpaid Access, and each has a cap on price checks | Paying has never run against Stripe; one plan only; a refund in Stripe doesn't take a research back; no VAT is charged |
 | Nothing groups work by site | Awkward for someone looking after several clients' sites |
 | The only emails are sign-in and email-change links and, for a user who ticks the box when signing up, two fixed emails about using dirmoon | No results or reminders reach the owner outside the app |
 | Only part of OpenAI (starting ideas, grouping, labelling Google's first pages) and part of DataForSEO (phrase ideas, Google's first pages) have run on real data; the rest of OpenAI (Briefs, competitor prices, "Read my site", page matching), the rest of DataForSEO, the speed check and Stripe were built from their documentation | Those have never been run against the live services |
@@ -40,7 +43,7 @@ How it works today, and what that limits:
 The aim: dirmoon runs on dirmoon.com and its results are checked against reality.
 
 - Deploy on Coolify with the production keys, mail through Brevo.
-- Run the first real researches: one new idea, one existing site. Compare the cost each Run shows with what the services actually charged.
+- Run the first real researches: one new idea, one existing site. Compare each Run's recorded cost, read from the console, with what the services actually charged.
 - Run dirmoon on dirmoon.com and fix what its own Site Scan reports.
 - Fix what the live services expose. Their clients have only ever met test stand-ins, so expect surprises.
 
@@ -48,11 +51,12 @@ Done when: a stranger can sign up, run a research and get a result that holds up
 
 ### Stage 2. Make the idea check something people come back to
 
-The aim: the core product is good enough that people use it for their next idea too. Everything in this stage is a proposal.
+The aim: the core product is good enough that people use it for their next idea too. Everything in this stage is a proposal, except the two items marked owner-decided.
 
-- Compare ideas side by side: last month's idea next to this week's, by score, demand and competition.
+- Worldwide research: built on 1 December 2026 (owner-decided on 30 November), not live yet. A research with no country counts searches worldwide; Google's first page is read as seen from one configured country.
+- Compare ideas side by side: last month's idea next to this week's, by demand and competition.
 - Check an idea again later and see what changed since the first research.
-- Share a result with a partner or a client by link.
+- Share and export the results: a link for a partner or a client, a PDF, an email and a spreadsheet. Owner-decided on 30 November 2026, for later.
 - Collect what the first users get stuck on, and fix that before adding anything else.
 
 Done when: people who tested one idea come back to test a second.

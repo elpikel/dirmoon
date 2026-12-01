@@ -22,7 +22,7 @@ defmodule DirmoonWeb.RunsLiveTest do
     assert row_ids == ["runs-#{newest.id}", "runs-#{middle.id}", "runs-#{oldest.id}"]
   end
 
-  test "a row shows the description's first sentence, mode, location, status, date and cost", %{conn: conn} do
+  test "a row shows the description's first sentence, mode, location, status and date", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
 
     run =
@@ -34,19 +34,23 @@ defmodule DirmoonWeb.RunsLiveTest do
         inserted_at: ~U[2026-11-03 12:00:00Z]
       )
 
-    insert(:api_request, run: run, cost: Decimal.new("0.075"))
-    insert(:api_request, run: run, cost: Decimal.new("0.0025"))
-    insert(:api_request, cost: Decimal.new("4"))
-
     {:ok, view, _html} = live(conn, ~p"/app/runs")
 
     assert has_element?(view, "#runs-#{run.id}", "Wypożyczalnia rowerów cargo")
     refute has_element?(view, "#runs-#{run.id}", "Dowozimy rowery pod dom")
     assert has_element?(view, "#runs-#{run.id}", "New idea")
-    assert has_element?(view, "#runs-#{run.id}", "Poland · Toruń")
+    assert has_element?(view, "#runs-#{run.id}", "Toruń, Poland")
     assert has_element?(view, "#runs-#{run.id}-status", "In progress")
     assert has_element?(view, "#runs-#{run.id}", "3 Nov 2026")
-    assert has_element?(view, "#runs-#{run.id}-cost", "$0.08")
+  end
+
+  test "a whole-world run's row says Whole world where a country run names its country", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:whole_world_run, account: scope.account)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs")
+
+    assert has_element?(view, "#runs-#{run.id}", "New idea · Whole world")
   end
 
   test "an Existing Site run shows its domain next to the mode", %{conn: conn} do
@@ -69,13 +73,17 @@ defmodule DirmoonWeb.RunsLiveTest do
     refute has_element?(view, "#runs-#{run.id}", "xn--w-uga1v8h.pl")
   end
 
-  test "a run with no recorded requests shows zero dollars", %{conn: conn} do
+  test "no row shows what a run cost, even for a run with recorded paid requests", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account)
+    insert(:api_request, run: run, cost: Decimal.new("0.075"))
 
-    {:ok, view, _html} = live(conn, ~p"/app/runs")
+    {:ok, view, html} = live(conn, ~p"/app/runs")
 
-    assert has_element?(view, "#runs-#{run.id}-cost", "$0.00")
+    assert has_element?(view, "#runs-#{run.id}")
+    refute has_element?(view, "[id$='-cost']")
+    refute html =~ ~r/cost|\$/i
+    refute render(view) =~ ~r/cost|\$/i
   end
 
   test "each status shows its label", %{conn: conn} do
@@ -85,7 +93,7 @@ defmodule DirmoonWeb.RunsLiveTest do
       running: "In progress",
       stopped: "Stopped",
       failed: "Failed",
-      awaiting_choice: "Awaiting choice"
+      awaiting_choice: "Done"
     }
 
     runs = Map.new(labels, fn {status, _label} -> {status, insert(:run, account: scope.account, status: status)} end)
@@ -110,11 +118,11 @@ defmodule DirmoonWeb.RunsLiveTest do
 
   test "runs whose Step 7 has finished link to their results, whatever their status", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    scored = 1..7 |> Map.new(&{&1, :done}) |> build_run_steps()
+    awaiting_choice = 1..7 |> Map.new(&{&1, :done}) |> build_run_steps()
     writing_brief = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :running) |> build_run_steps()
 
     runs = [
-      insert(:run, account: scope.account, status: :awaiting_choice, steps: scored),
+      insert(:run, account: scope.account, status: :awaiting_choice, steps: awaiting_choice),
       insert(:run, account: scope.account, status: :awaiting_choice, steps: build_run_steps(Map.new(1..8, &{&1, :done}))),
       insert(:run, account: scope.account, status: :running, steps: writing_brief)
     ]
@@ -136,7 +144,7 @@ defmodule DirmoonWeb.RunsLiveTest do
     assert has_element?(
              view,
              "#runs-status-line",
-             "You have 2 research runs: 1 waiting for you to choose a topic."
+             "You have 2 research runs: 1 done."
            )
 
     assert has_element?(view, "#app-note", "2 research runs")
@@ -172,10 +180,26 @@ defmodule DirmoonWeb.RunsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs")
 
-    assert has_element?(view, ~s|nav a[href="/app/runs"][aria-current="page"]|, "Results")
+    assert has_element?(view, ~s|nav a[href="/app/runs"][aria-current="page"]|, "My researches")
   end
 
   test "a signed-out visitor is sent to sign in", %{conn: conn} do
     assert {:error, {:redirect, %{to: "/users/log-in"}}} = live(conn, ~p"/app/runs")
+  end
+
+  test "the list of researches never mentions page plans or choosing, even for a run with a stored page", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    done =
+      insert(:run, account: scope.account, status: :awaiting_choice, steps: build_run_steps(Map.new(1..8, &{&1, :done})))
+
+    insert(:page, run: done, niche: insert(:niche, run: done), status: :ready)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs")
+
+    assert has_element?(view, "#runs-#{done.id}-status", "Done")
+    text = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+    refute text =~ ~r/page plans?|\bbriefs?\b|choose/i
+    refute has_element?(view, "a[href^='/app/pages']")
   end
 end

@@ -18,6 +18,7 @@ defmodule DirmoonWeb.UI do
   @crescent_path "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
   @underline_path "M4 14 C 120 4, 240 22, 360 12 S 540 6, 596 12"
   @rocket_flame_path "M-3.5 10 L0 21 L3.5 10 Z"
+  @picker_shown_matches 10
   @rocket_body_path "M0 -17 C7 -10 8 1 6 10 L-6 10 C-8 1 -7 -10 0 -17 Z M-6 1 L-13 13 L-6 10 Z M6 1 L13 13 L6 10 Z"
 
   @doc """
@@ -123,10 +124,11 @@ defmodule DirmoonWeb.UI do
   @doc """
   Renders a link in the app shell's sidebar, on the app chrome. The `action` variant
   is outlined (the "New research" entry), the `link` variant is plain text.
-  The active one is the current page: filled and marked `aria-current`.
+  The active one is the current page: filled, marked `aria-current` and
+  with a short lime bar at its left edge.
 
       <.app_sidebar_link href="/app/research/new" variant="action">New research</.app_sidebar_link>
-      <.app_sidebar_link href="/app/runs" active>Results</.app_sidebar_link>
+      <.app_sidebar_link href="/app/runs" active>My researches</.app_sidebar_link>
   """
   attr :variant, :string, default: "link", values: ~w(action link)
   attr :active, :boolean, default: false, doc: "marks the current page"
@@ -140,7 +142,7 @@ defmodule DirmoonWeb.UI do
       aria-current={@active && "page"}
       data-variant={@variant}
       class={[
-        "inline-flex min-h-target-min items-center gap-2.5 rounded-control px-3 text-sm no-underline",
+        "relative inline-flex min-h-target-min items-center gap-2.5 rounded-control px-3 text-sm no-underline",
         "transition-colors duration-150",
         sidebar_variant_class(@variant),
         if(@active,
@@ -151,6 +153,12 @@ defmodule DirmoonWeb.UI do
       ]}
       {@rest}
     >
+      <span
+        :if={@active}
+        data-part="current-bar"
+        aria-hidden="true"
+        class="absolute top-2.5 bottom-2.5 left-1 w-[3px] rounded-pill bg-accent"
+      ></span>
       {render_slot(@inner_block)}
     </.link>
     """
@@ -174,7 +182,7 @@ defmodule DirmoonWeb.UI do
   @doc """
   Renders a landing page headline: Inter 800, tight tracking, line height
   about 1. The `underline` slot holds the one phrase that carries the lime
-  hand-drawn underline; it is rendered after the inner block. Past the
+  hand-drawn underline (`underlined/1`); it is rendered after the inner block. Past the
   underline's end a rocket flies off it (not on phones, where the headline
   fills the width).
 
@@ -210,42 +218,66 @@ defmodule DirmoonWeb.UI do
       class={["relative isolate m-0 font-extrabold text-balance", headline_size_class(@size)]}
     >
       {render_slot(@inner_block)}
-      <span data-part="underline" class="relative inline-block">
-        {render_slot(@underline)}<svg
-          data-part="stroke"
-          aria-hidden="true"
-          viewBox="0 0 600 24"
-          preserveAspectRatio="none"
-          class="absolute bottom-[-0.14em] left-0 -z-10 h-[0.24em] w-full"
-        ><path
-          d={@underline_path}
-          fill="none"
-          stroke-width="7"
-          stroke-linecap="round"
-          vector-effect="non-scaling-stroke"
-          class="stroke-accent"
-        /></svg><svg
-          data-part="rocket"
-          aria-hidden="true"
-          viewBox="0 0 100 100"
-          class="absolute bottom-[-0.14em] left-full size-[1em] overflow-visible max-sm:hidden"
-        >
-          <path
-            d="M0 88 C 12 88, 23 83, 30 72"
-            fill="none"
-            stroke-width="6"
-            stroke-linecap="round"
-            stroke-dasharray="0.1 12"
-            class="stroke-accent"
-          />
-          <g transform="translate(62 38) rotate(45) scale(1.8)">
-            <path d={@rocket_flame_path} class="fill-accent" />
-            <path d={@rocket_body_path} class="fill-ink" />
-            <circle cx="0" cy="-4" r="2.8" class="fill-page" />
-          </g>
-        </svg>
-      </span>
+      <.underlined>
+        {render_slot(@underline)}
+        <:trailing>
+          <svg
+            data-part="rocket"
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            class="absolute bottom-[-0.14em] left-full size-[1em] overflow-visible max-sm:hidden"
+          >
+            <path
+              d="M0 88 C 12 88, 23 83, 30 72"
+              fill="none"
+              stroke-width="6"
+              stroke-linecap="round"
+              stroke-dasharray="0.1 12"
+              class="stroke-accent"
+            />
+            <g transform="translate(62 38) rotate(45) scale(1.8)">
+              <path d={@rocket_flame_path} class="fill-accent" />
+              <path d={@rocket_body_path} class="fill-ink" />
+              <circle cx="0" cy="-4" r="2.8" class="fill-page" />
+            </g>
+          </svg>
+        </:trailing>
+      </.underlined>
     </.dynamic_tag>
+    """
+  end
+
+  @doc """
+  Renders a phrase over the lime hand-drawn underline the landing headlines
+  carry, the stroke drawn behind the text. Lime means good news: underline
+  only a phrase that says it. `trailing` is drawn after the stroke, placed
+  against the phrase (the headline's rocket).
+
+      <h1>Tak, <.underlined>ludzie tego szukają</.underlined>.</h1>
+  """
+  slot :inner_block, required: true
+  slot :trailing, doc: "decoration placed against the underlined phrase"
+
+  def underlined(assigns) do
+    assigns = assign(assigns, underline_path: @underline_path)
+
+    ~H"""
+    <span data-part="underline" class="relative isolate inline-block">{render_slot(@inner_block)}<svg
+      data-part="stroke"
+      aria-hidden="true"
+      viewBox="0 0 600 24"
+      preserveAspectRatio="none"
+      class="absolute bottom-[-0.14em] left-0 -z-10 h-[0.24em] w-full"
+    ><path
+        d={@underline_path}
+        fill="none"
+        stroke-width="7"
+        stroke-linecap="round"
+        vector-effect="non-scaling-stroke"
+        class="stroke-accent"
+      /></svg>{render_slot(
+      @trailing
+    )}</span>
     """
   end
 
@@ -295,7 +327,7 @@ defmodule DirmoonWeb.UI do
   app's grays).
 
       <.button variant="dark" href="/app/research/new">New research</.button>
-      <.button variant="lime" size="large" phx-click="choose">Choose niche</.button>
+      <.button variant="lime" size="large" phx-click="resume">Resume</.button>
       <.button variant="outline">Stop</.button>
   """
   attr :variant, :string, required: true, values: ~w(dark lime outline ghost)
@@ -337,15 +369,11 @@ defmodule DirmoonWeb.UI do
   end
 
   @doc """
-  Renders a 36px pill chip as a button, on the signed-in app's grays.
+  Renders a 36px outlined pill chip as a button, on the signed-in app's
+  grays, as the example prompts are.
 
-  Variants: `dashed` (optional fields in the prompt box footer, "+ Domain")
-  and `outline` (the example prompts).
-
-      <.chip variant="dashed" phx-click="show_domain">+ Domain</.chip>
-      <.chip variant="outline" phx-click="use_example" phx-value-number="1">Example</.chip>
+      <.chip phx-click="use_example" phx-value-number="1">Example</.chip>
   """
-  attr :variant, :string, required: true, values: ~w(dashed outline)
   attr :rest, :global
   slot :inner_block, required: true
 
@@ -353,16 +381,257 @@ defmodule DirmoonWeb.UI do
     ~H"""
     <button
       type="button"
-      data-variant={@variant}
       class={[
         "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-pill font-sans text-[13px]",
         "transition-colors duration-150",
-        chip_variant_class(@variant)
+        "border border-app-line-strong bg-transparent px-3.5 text-on-app-2 hover:bg-app-selected hover:text-on-app"
       ]}
       {@rest}
     >
       {render_slot(@inner_block)}
     </button>
+    """
+  end
+
+  @doc """
+  Renders a type-to-search picker for one form field, in the app: a text
+  field showing the chosen option's name and, under it, the options whose
+  names hold what was typed (any case, accents ignored), at most
+  #{@picker_shown_matches} at a time with the count of the others, or
+  "No match". Opened with nothing typed (or with the chosen name), the list
+  shows the chosen option highlighted among its neighbours, so Enter keeps
+  it. Click or Enter chooses, Arrow Up and Down move through the matches,
+  Escape or leaving the field closes the list and shows the chosen name
+  again.
+
+  The options are rendered once and filtered in the browser by the `.Picker`
+  hook, so typing never reaches the server. The hidden input with the
+  field's name is the source of truth for the chosen value: choosing sets it
+  and fires an `input` event on it, so the form's `phx-change` runs as for
+  any other field, and when the server changes it the hook shows the new
+  option's name and marks it chosen. A value that matches no option shows as
+  itself. An option's value may be empty. With errors, the root carries
+  `data-invalid` and the id of the errors' element (`<id>-error`), from which
+  the hook marks the text field invalid and described by them.
+
+      <.picker
+        id="research-country"
+        field={@form[:country_code]}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}, {"United States", "US"}]}
+        label_class="text-xs text-on-app-muted"
+        input_class="rounded-control"
+      />
+  """
+  attr :id, :string, required: true, doc: "the id of the text field, which the label names"
+  attr :field, Phoenix.HTML.FormField, required: true
+  attr :label, :string, required: true, doc: "names the text field and its list"
+
+  attr :label_class, :any,
+    default: "sr-only",
+    doc: "the label's look, shown above the field; read by screen readers only when not given"
+
+  attr :icon, :string, required: true, doc: "the leading hero icon"
+  attr :options, :list, required: true, doc: "`{name, value}` pairs"
+  attr :input_class, :any, default: nil, doc: "the text field's look"
+  attr :class, :any, default: nil, doc: "the picker's place in its layout"
+
+  def picker(%{field: field, options: options} = assigns) do
+    assigns =
+      assign(assigns,
+        value: field.value,
+        chosen_name: Enum.find_value(options, field.value, fn {name, value} -> value == field.value && name end),
+        errors: if(Phoenix.Component.used_input?(field), do: field.errors, else: []),
+        shown_matches: @picker_shown_matches
+      )
+
+    ~H"""
+    <div
+      id={"#{@id}-picker"}
+      phx-hook=".Picker"
+      data-shown-matches={@shown_matches}
+      data-invalid={@errors != []}
+      data-error-id={"#{@id}-error"}
+      class={["group/picker relative grid gap-1.5", @class]}
+    >
+      <label for={@id} class={@label_class}>{@label}</label>
+      <input type="hidden" id={"#{@id}-value"} name={@field.name} value={@value} data-part="value" />
+      <div data-part="field" class="flex flex-col gap-1.5">
+        <div id={"#{@id}-control"} phx-update="ignore" class="relative">
+          <.icon
+            name={@icon}
+            class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-on-app-muted"
+          />
+          <input
+            type="text"
+            id={@id}
+            value={@chosen_name}
+            role="combobox"
+            aria-expanded="false"
+            aria-controls={"#{@id}-listbox"}
+            aria-autocomplete="list"
+            autocomplete="off"
+            spellcheck="false"
+            class={[
+              "w-full cursor-pointer pr-8 pl-8 group-data-invalid/picker:border-warn",
+              @input_class
+            ]}
+          />
+          <.icon
+            name="hero-chevron-up-down-mini"
+            class="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-on-app-muted"
+          />
+          <div
+            data-part="popup"
+            hidden
+            class="absolute top-full left-0 z-20 mt-1.5 w-full overflow-hidden rounded-tile border border-app-line-strong bg-app-raised shadow-nav"
+          >
+            <ul
+              id={"#{@id}-listbox"}
+              role="listbox"
+              aria-label={@label}
+              class="m-0 max-h-[min(320px,50vh)] list-none overflow-y-auto p-1"
+            >
+              <li
+                :for={{{name, value}, index} <- Enum.with_index(@options)}
+                id={"#{@id}-option-#{index}"}
+                role="option"
+                data-value={value}
+                aria-selected={to_string(value == @value)}
+                class="flex min-h-target-min cursor-pointer items-center rounded-control px-3 text-sm text-on-app data-highlighted:bg-app-selected aria-selected:font-semibold"
+              >
+                {name}
+              </li>
+            </ul>
+            <p
+              data-part="status"
+              aria-live="polite"
+              class="m-0 border-t border-app-line px-4 py-2.5 text-xs text-on-app-muted empty:hidden"
+            >
+            </p>
+          </div>
+        </div>
+        <div :if={@errors != []} id={"#{@id}-error"} class="flex flex-col gap-1.5">
+          <p :for={error <- @errors} class="m-0 flex items-center gap-2 text-sm text-on-app">
+            <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-warn" />
+            {DirmoonWeb.CoreComponents.translate_error(error)}
+          </p>
+        </div>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Picker">
+        export default {
+          mounted() {
+            this.text = this.el.querySelector("[role=combobox]")
+            this.chosen = this.el.querySelector("[data-part=value]")
+            this.popup = this.el.querySelector("[data-part=popup]")
+            this.status = this.el.querySelector("[data-part=status]")
+            this.shownMatches = Number(this.el.dataset.shownMatches)
+            this.options = Array.from(this.el.querySelectorAll("[role=option]"), el => (
+              {el, value: el.dataset.value, name: el.textContent.trim(), key: this.fold(el.textContent)}
+            ))
+            this.matches = []
+            this.highlighted = -1
+            this.syncChosen()
+            this.syncInvalid()
+            this.text.addEventListener("input", event => { event.stopPropagation(); this.open(this.text.value) })
+            this.text.addEventListener("change", event => event.stopPropagation())
+            this.text.addEventListener("focus", () => this.text.select())
+            this.text.addEventListener("click", () => this.popup.hidden && this.open(""))
+            this.text.addEventListener("keydown", event => this.keydown(event))
+            this.el.addEventListener("focusout", event => this.el.contains(event.relatedTarget) || this.close())
+            this.popup.addEventListener("mousedown", event => event.preventDefault())
+            this.popup.addEventListener("click", event => {
+              const option = this.options.find(option => option.el === event.target.closest("[role=option]"))
+              if (option) this.choose(option)
+            })
+          },
+          updated() {
+            this.syncChosen()
+            this.syncInvalid()
+          },
+          chosenOption() {
+            return this.options.find(option => option.value === this.chosen.value)
+          },
+          syncChosen() {
+            const chosen = this.chosenOption()
+            this.chosenName = chosen ? chosen.name : this.chosen.value
+            this.options.forEach(option => option.el.setAttribute("aria-selected", String(option === chosen)))
+            if (this.popup.hidden) this.text.value = this.chosenName
+          },
+          syncInvalid() {
+            if (this.el.hasAttribute("data-invalid")) {
+              this.text.setAttribute("aria-invalid", "true")
+              this.text.setAttribute("aria-describedby", this.el.dataset.errorId)
+            } else {
+              this.text.removeAttribute("aria-invalid")
+              this.text.removeAttribute("aria-describedby")
+            }
+          },
+          fold(text) {
+            return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim()
+          },
+          keydown(event) {
+            if (event.isComposing) return
+            const open = !this.popup.hidden
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault()
+              if (!open) return this.open("")
+              if (this.matches.length === 0) return
+              const step = event.key === "ArrowDown" ? 1 : -1
+              this.highlight((this.highlighted + step + this.matches.length) % this.matches.length)
+            } else if (event.key === "Enter" && open) {
+              event.preventDefault()
+              if (this.highlighted >= 0) this.choose(this.matches[this.highlighted])
+            } else if (event.key === "Escape" && open) {
+              event.preventDefault()
+              this.close()
+            }
+          },
+          open(query) {
+            const key = this.fold(query)
+            const found = this.options.filter(option => option.key.includes(key))
+            const chosen = this.chosenOption()
+            const aroundChosen = chosen && (key === "" || key === chosen.key)
+            const start = aroundChosen ? this.windowStart(found.indexOf(chosen), found.length) : 0
+            this.matches = found.slice(start, start + this.shownMatches)
+            this.options.forEach(option => { option.el.hidden = !this.matches.includes(option) })
+            const more = found.length - this.matches.length
+            this.status.textContent =
+              found.length === 0 ? "No match" : more > 0 ? `${more} more: keep typing to narrow the list` : ""
+            this.popup.hidden = false
+            this.text.setAttribute("aria-expanded", "true")
+            const chosenIndex = this.matches.indexOf(chosen)
+            this.highlight(chosenIndex >= 0 ? chosenIndex : this.matches.length > 0 ? 0 : -1)
+          },
+          windowStart(chosenIndex, foundCount) {
+            const shownBefore = Math.floor((this.shownMatches - 1) / 2)
+            return Math.max(0, Math.min(chosenIndex - shownBefore, foundCount - this.shownMatches))
+          },
+          highlight(index) {
+            this.options.forEach(option => option.el.removeAttribute("data-highlighted"))
+            this.highlighted = index
+            const option = this.matches[index]
+            if (!option) return this.text.removeAttribute("aria-activedescendant")
+            option.el.setAttribute("data-highlighted", "")
+            this.text.setAttribute("aria-activedescendant", option.el.id)
+            option.el.scrollIntoView({block: "nearest"})
+          },
+          choose(option) {
+            this.chosen.value = option.value
+            this.syncChosen()
+            this.close()
+            this.chosen.dispatchEvent(new Event("input", {bubbles: true}))
+          },
+          close() {
+            this.popup.hidden = true
+            this.text.setAttribute("aria-expanded", "false")
+            this.highlight(-1)
+            this.text.value = this.chosenName
+          }
+        }
+      </script>
+    </div>
     """
   end
 
@@ -428,66 +697,6 @@ defmodule DirmoonWeb.UI do
     """
   end
 
-  @doc """
-  Renders a stat tile in the app: a small label above a large value.
-  `highlight` draws the value in the accent.
-
-      <.stat_tile label="Searches / mo." value={@volume} />
-      <.stat_tile label="Rental shops in the top 10" value="0" highlight />
-  """
-  attr :label, :string, required: true
-  attr :value, :string, required: true
-  attr :highlight, :boolean, default: false
-  attr :rest, :global
-
-  def stat_tile(assigns) do
-    ~H"""
-    <div
-      class="flex flex-col gap-1.5 rounded-tile border border-app-line-strong bg-app-raised px-4 py-3.5"
-      {@rest}
-    >
-      <span data-part="label" class="text-xs text-on-app-2">{@label}</span>
-      <span
-        data-part="value"
-        class={[
-          "text-[26px] font-extrabold tracking-[-0.03em]",
-          if(@highlight, do: "text-app-good", else: "text-on-app")
-        ]}
-      >{@value}</span>
-    </div>
-    """
-  end
-
-  @doc """
-  Renders the note in the app that the research is stopped and must be resumed
-  before the screen can go on, with a link to the run's screen, where the User
-  resumes it. The inner block says what waits for the resume.
-
-      <.run_stopped_note id="results-run-stopped" link_id="results-resume-link" run={@run}>
-        The research is stopped. Resume it to choose a niche.
-      </.run_stopped_note>
-  """
-  attr :id, :string, required: true
-  attr :link_id, :string, required: true, doc: "id of the link to the run's screen"
-  attr :run, :any, required: true, doc: "the stopped run, linked to by id"
-  attr :class, :any, default: nil
-  slot :inner_block, required: true
-
-  def run_stopped_note(assigns) do
-    ~H"""
-    <p id={@id} class={["m-0 text-[15px] leading-normal text-on-app-2", @class]}>
-      {render_slot(@inner_block)}
-      <.link
-        id={@link_id}
-        navigate={~p"/app/runs/#{@run}"}
-        class="inline-flex min-h-target-min items-center font-medium text-app-good underline underline-offset-4"
-      >
-        Go to the research
-      </.link>
-    </p>
-    """
-  end
-
   defp moon_fill("ink"), do: "fill-ink"
   defp moon_fill("accent"), do: "fill-accent"
 
@@ -508,13 +717,6 @@ defmodule DirmoonWeb.UI do
 
   defp sidebar_variant_class("action"), do: "border border-app-line-strong font-semibold"
   defp sidebar_variant_class("link"), do: "border border-transparent font-medium"
-
-  defp chip_variant_class("dashed"),
-    do:
-      "border border-dashed border-app-line-strong bg-transparent px-3 font-medium text-on-app-2 hover:border-on-app-muted hover:text-on-app"
-
-  defp chip_variant_class("outline"),
-    do: "border border-app-line-strong bg-transparent px-3.5 text-on-app-2 hover:bg-app-selected hover:text-on-app"
 
   defp prompt_box_surface_class("light"), do: "border-[1.5px] border-ink bg-white shadow-prompt"
   defp prompt_box_surface_class("app"), do: "border border-app-line-strong bg-app-raised"

@@ -4,6 +4,7 @@ defmodule Dirmoon.ResearchTest do
 
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
+  alias Dirmoon.Markets
   alias Dirmoon.Research
   alias Dirmoon.Research.ApiRequest
   alias Dirmoon.Research.Run
@@ -57,6 +58,50 @@ defmodule Dirmoon.ResearchTest do
     {:ok, run} = Research.start_run(scope, attrs)
 
     assert run.location_code == country.location_code
+  end
+
+  test "a run with no country targets the whole world and keeps the stored country its first pages are read from" do
+    scope = scope_for(insert(:account))
+    first_page_country = insert(:market_country, country_code: Markets.first_page_country_code())
+
+    {:ok, run} = Research.start_run(scope, %{valid_run_attrs() | "country_code" => ""})
+
+    assert %Run{country_code: nil, country_name: nil, location_code: nil} = stored = Repo.reload!(run)
+    assert stored.first_page_country_code == first_page_country.country_code
+    assert stored.first_page_country_name == first_page_country.name
+    assert stored.first_page_location_code == first_page_country.location_code
+    assert_enqueued(worker: GenerateSeeds, args: %{run_id: run.id})
+  end
+
+  test "a country run keeps no first-page country of its own" do
+    scope = scope_for(insert(:account))
+    insert(:market_country, country_code: Markets.first_page_country_code())
+
+    {:ok, run} = Research.start_run(scope, valid_run_attrs())
+
+    assert %Run{first_page_country_code: nil, first_page_country_name: nil, first_page_location_code: nil} =
+             Repo.reload!(run)
+  end
+
+  test "a city sent with no country is dropped: a whole-world run has no city" do
+    scope = scope_for(insert(:account))
+    insert(:market_country, country_code: Markets.first_page_country_code())
+
+    {:ok, run} = Research.start_run(scope, Map.merge(valid_run_attrs(), %{"country_code" => "", "city" => "Gdańsk"}))
+
+    assert %Run{country_code: nil, city: nil} = Repo.reload!(run)
+  end
+
+  test "an Existing Site run can't target the whole world" do
+    scope = scope_for(insert(:account))
+    insert(:market_country, country_code: Markets.first_page_country_code())
+
+    attrs =
+      Map.merge(valid_run_attrs(), %{"mode" => "existing_site", "domain" => "kkadwokat.pl", "country_code" => ""})
+
+    assert {:error, changeset} = Research.start_run(scope, attrs)
+
+    assert %{country_code: ["can't be blank"]} = errors_on(changeset)
   end
 
   test "a run without a description is rejected with an error on the description" do
@@ -169,24 +214,6 @@ defmodule Dirmoon.ResearchTest do
     {:ok, _run} = Research.start_run(scope, attrs)
 
     assert shared_market_rows() == shared_rows_before
-  end
-
-  test "a run with six Priority Services is rejected with an error on the Priority Services" do
-    scope = scope_for(insert(:account))
-    services = Enum.map(1..6, &"usługa #{&1}")
-
-    assert {:error, changeset} = Research.start_run(scope, %{valid_run_attrs() | "priority_services" => services})
-
-    assert %{priority_services: [_message]} = errors_on(changeset)
-  end
-
-  test "blank Priority Services are dropped" do
-    scope = scope_for(insert(:account))
-    services = ["rozwody", " ", "", "alimenty"]
-
-    {:ok, run} = Research.start_run(scope, %{valid_run_attrs() | "priority_services" => services})
-
-    assert run.priority_services == ["rozwody", "alimenty"]
   end
 
   test "stopping a running run cancels its pending jobs" do
@@ -339,23 +366,6 @@ defmodule Dirmoon.ResearchTest do
     assert Decimal.equal?(Research.run_cost(run), Decimal.new(0))
   end
 
-  test "the API Costs of several runs come back per run, zero for a run with no requests" do
-    costly_run = insert(:run)
-    cheap_run = insert(:run)
-    free_run = insert(:run)
-    insert(:api_request, run: costly_run, cost: Decimal.new("0.075"))
-    insert(:api_request, run: costly_run, cost: Decimal.new("0.0025"))
-    insert(:api_request, run: cheap_run, cost: Decimal.new("0.01"))
-    insert(:api_request, cost: Decimal.new("9"))
-
-    costs = Research.run_costs([costly_run, cheap_run, free_run])
-
-    assert costs |> Map.keys() |> Enum.sort() == Enum.sort([costly_run.id, cheap_run.id, free_run.id])
-    assert Decimal.equal?(costs[costly_run.id], Decimal.new("0.0775"))
-    assert Decimal.equal?(costs[cheap_run.id], Decimal.new("0.01"))
-    assert Decimal.equal?(costs[free_run.id], Decimal.new(0))
-  end
-
   test "getting a run returns it with its Steps in order" do
     account = insert(:account)
     run = insert(:run, account: account, steps: build_run_steps(%{1 => :done}))
@@ -487,12 +497,15 @@ defmodule Dirmoon.ResearchTest do
     assert %{language_code: ["can't be blank"]} = errors_on(changeset)
   end
 
-  test "a run without a country is rejected with an error on the country" do
+  test "a whole-world run is refused with a plain error while the country its first pages are read from isn't stored" do
     scope = scope_for(insert(:account))
 
     assert {:error, changeset} = Research.start_run(scope, %{valid_run_attrs() | "country_code" => ""})
 
-    assert %{country_code: ["can't be blank"]} = errors_on(changeset)
+    assert %{country_code: [message]} = errors_on(changeset)
+    assert message =~ "can't be the whole world now"
+    assert message =~ Markets.first_page_country_code()
+    assert Repo.aggregate(Run, :count) == 0
   end
 
   test "a running run is running" do
@@ -586,55 +599,6 @@ defmodule Dirmoon.ResearchTest do
     run = insert(:run, status: :awaiting_choice, steps: build_run_steps(done_through(8)))
 
     assert Research.idle?(run)
-  end
-
-  test "the estimated cost adds phrase ideas, one volumes request, the SERP checks and the LLM allowance" do
-    prices = Application.fetch_env!(:dirmoon, :cost_estimates)
-    serp_phrase_limit = Application.fetch_env!(:dirmoon, :serp_phrase_limit)
-
-    expected =
-      prices.phrase_ideas
-      |> Decimal.new()
-      |> Decimal.add(Decimal.new(prices.search_volumes))
-      |> Decimal.add(Decimal.mult(Decimal.new(prices.serp_top10), serp_phrase_limit))
-      |> Decimal.add(Decimal.new(prices.llm_allowance))
-
-    assert Decimal.equal?(Research.estimated_cost(%{city?: false, mode: :new_idea}), expected)
-  end
-
-  test "a city adds one more volumes request to the estimated cost" do
-    prices = Application.fetch_env!(:dirmoon, :cost_estimates)
-
-    difference =
-      Decimal.sub(
-        Research.estimated_cost(%{city?: true, mode: :new_idea}),
-        Research.estimated_cost(%{city?: false, mode: :new_idea})
-      )
-
-    assert Decimal.equal?(difference, Decimal.new(prices.search_volumes))
-  end
-
-  test "an Existing Site run adds the ranked phrases request at its limit, the indexed page count, the Business Profile lookup and the site's linking sites" do
-    prices = Application.fetch_env!(:dirmoon, :cost_estimates)
-    ranked_phrases_limit = Application.fetch_env!(:dirmoon, :ranked_phrases_limit)
-
-    difference =
-      Decimal.sub(
-        Research.estimated_cost(%{city?: false, mode: :existing_site}),
-        Research.estimated_cost(%{city?: false, mode: :new_idea})
-      )
-
-    expected =
-      prices.ranked_phrases_per_phrase
-      |> Decimal.new()
-      |> Decimal.mult(ranked_phrases_limit)
-      |> Decimal.add(Decimal.new(prices.ranked_phrases_request))
-      |> Decimal.add(Decimal.new(prices.indexed_page_count))
-      |> Decimal.add(Decimal.new(prices.business_profile))
-      |> Decimal.add(Decimal.new(prices.linking_sites_request))
-      |> Decimal.add(Decimal.new(prices.linking_sites_per_domain))
-
-    assert Decimal.equal?(difference, expected)
   end
 
   test "starting a research with one research left starts the run and records the Allowance it spent" do
@@ -731,8 +695,7 @@ defmodule Dirmoon.ResearchTest do
       "country_code" => country.country_code,
       "language_code" => language.language_code,
       "city" => "Gdańsk",
-      "domain" => "",
-      "priority_services" => ["rozwody", "obrona karna"]
+      "domain" => ""
     }
   end
 

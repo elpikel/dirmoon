@@ -197,7 +197,7 @@ defmodule Dirmoon.LLM.OpenAITest do
         },
         required: ["seeds", "niches"]
       },
-      input: %{description: "Hotel dla psów", city: nil, priority_services: []}
+      input: %{description: "Hotel dla psów", city: nil}
     }
   end
 

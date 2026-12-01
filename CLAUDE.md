@@ -2,7 +2,7 @@
 
 @AGENTS.md
 
-Turns a plain-language business description into a ranked list of search niches worth going after, then writes a brief for the chosen niche: the plan and the text of one page, which the owner hands to whoever builds their site. Overview: `README.md`. Product spec and design handover: `docs/design/README.md`. Domain language: `CONTEXT.md`. Architecture: `ARCHITECTURE.md`.
+Turns a plain-language business description into a ranked list of search niches worth going after (which to go for, which are harder, which to skip), to validate a business idea. The brief (page plan) feature is gone from the app; its code stays, unreachable. Overview: `README.md`. Product spec and design handover: `docs/design/README.md`. Domain language: `CONTEXT.md`. Architecture: `ARCHITECTURE.md`.
 
 ## Commands
 
@@ -16,10 +16,10 @@ Turns a plain-language business description into a ranked list of search niches 
 
 These come from `docs/design/README.md`; read it before building a pipeline step or a screen.
 
-- **Open questions are the owner's.** Section 9 of the handover lists what isn't decided (LLM provider, scoring weights, Pagedock deploy interface, the name itself…). Ask, don't guess.
+- **Open questions are the owner's.** Section 9 of the handover lists what isn't decided (LLM provider, Pagedock deploy interface, the name itself…). Ask, don't guess.
 - **The LLM never invents final phrases.** It writes Seeds and filters, groups and writes content; Phrases come from the keyword API.
 - **Never re-buy data.** Every step's output and every raw API response is stored (`jsonb` next to the parsed rows); resuming a run or changing a prompt reuses what's stored. Deliberate exceptions: web pages dirmoon reads keep their Page Facts (and a competitor page its text), never the HTML, and a PageSpeed answer is kept without its screenshots.
-- **Every run shows its API cost.**
+- **Every run records its API cost; no screen shows it.**
 - **Pages contain no invented price, phone, address or factual claim.** A missing value stays a visible `[PLACEHOLDER]`.
 - **Numbers in the reference designs are invented.** Never copy them into seeds, fixtures presented as real, or copy.
 - **UI:** interface copy is English, because the audience is global; market-facing content (Seeds, Phrases, the Brief and the Page) is in the run's market language; colours only from `assets/css/tokens.css` (handover tokens plus the app surface tokens); every screen works at 390 px wide.

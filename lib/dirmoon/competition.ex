@@ -20,6 +20,7 @@ defmodule Dirmoon.Competition do
 
   @strong_direct_competitors 5
   @checked_forms %{one: "search checked", other: "searches checked"}
+  @rejected_forms %{one: "search left out", other: "searches left out"}
   @no_holders "no results"
   @direct_competitor Atom.to_string(SerpAssessment.direct_competitor())
   @weak_page_types Enum.map(SerpAssessment.weak_page_types(), &Atom.to_string/1)
@@ -188,11 +189,37 @@ defmodule Dirmoon.Competition do
   end
 
   @doc """
+  `checked_line/2` for the picked Phrases still kept, followed, when Step 5
+  left some out because Google's first page couldn't be read for them, by
+  how many: `"19 of 19 searches checked, 1 search left out: Google's first
+  page couldn't be read"`.
+  """
+  def checked_line(checked, kept, 0), do: checked_line(checked, kept)
+
+  def checked_line(checked, kept, rejected) when is_integer(rejected) and rejected > 0 do
+    "#{checked_line(checked, kept)}, #{rejected} #{Format.plural(rejected, @rejected_forms)}: " <>
+      "Google's first page couldn't be read"
+  end
+
+  @doc """
   The share (0.0–1.0) of labelled results held by blogs, forums and
   directories, or nil when nothing is labelled.
   """
   def weak_share([]), do: nil
   def weak_share(labels) when is_list(labels), do: weak_count(labels) / length(labels)
+
+  @doc """
+  Who holds a labelled first page, counted: `direct` competitors, `weak`
+  Page Types (blogs, forums and directories), `other` results (portals) and
+  the `total` labelled.
+  """
+  def first_page_counts(labels) when is_list(labels) do
+    direct = direct_competitor_count(labels)
+    weak = weak_count(labels)
+    total = length(labels)
+
+    %{direct: direct, weak: weak, other: total - direct - weak, total: total}
+  end
 
   defp weak_count(labels), do: Enum.count(labels, &(&1["page_type"] in @weak_page_types))
 

@@ -353,7 +353,7 @@ defmodule Dirmoon.BillingTest do
   test "failed Briefs and other runs' Briefs don't count toward a run's Brief cap" do
     run = insert(:run)
     insert_list(Billing.offer().briefs_per_research - 1, :page, run: run, status: :ready)
-    insert_list(2, :page, run: run, status: :failed, error: "The model returned an invalid brief", brief: nil)
+    insert_list(2, :page, run: run, status: :failed, error: "The model returned an invalid page plan", brief: nil)
     insert(:page, status: :ready)
 
     assert Billing.brief_allowed?(run)

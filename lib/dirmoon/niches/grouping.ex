@@ -18,7 +18,9 @@ defmodule Dirmoon.Niches.Grouping do
 
   The Phrases are in the run's market language; the model writes what the
   owner reads (Niche names, intents, Readings and rejection reasons) in
-  English.
+  English. A Niche name says what the people searching look for, in the
+  description's own words for the business's subject, with the place the
+  Phrases name, so the owner understands it without opening the Niche.
   """
 
   alias Dirmoon.Format
@@ -45,6 +47,21 @@ defmodule Dirmoon.Niches.Grouping do
   You point to phrases only by their ids from the list and never add new phrases. \
   You write everything you say about the phrases in English. \
   You answer only in JSON that matches the schema.\
+  """
+
+  @naming_rules """
+  Name each niche so a small-business owner understands the name without opening the niche. \
+  The name says what the people searching are looking for, in plain English, and names the thing itself \
+  in the words the business description uses for it, not in words of your own. \
+  Never use an idiom, a metaphor or a shorthand the description doesn't use, a marketing word, \
+  or a label that leaves the thing out (such as "Prices" or "Local offers"). \
+  When the phrases name a place, the name includes it. \
+  When two niches differ only by a place or by one detail, their names show that difference. \
+  Write the name in sentence case, without a full stop at the end, as short as it can be while it still names the thing. \
+  Examples from an unrelated business that bakes wedding cakes, never to be copied: \
+  "Big-day bakes" → "Wedding cakes to order"; \
+  "Prices" → "Wedding cake prices in Leeds"; \
+  "Leeds" and "Nearby" → "Wedding cakes in Leeds" and "Wedding cakes (no city named)".\
   """
 
   @schema %{
@@ -163,11 +180,10 @@ defmodule Dirmoon.Niches.Grouping do
     [
       "Business description:\n#{run.description}",
       mode_line(run),
-      priority_services_line(run.priority_services),
       city_line(run.city),
       "The phrases are in #{run.language_name}, the language of the business's market.",
       "Drop the phrases that are not about this business and give a short reason for each.",
-      "Group the remaining phrases into niches by search intent. Each niche has a short name, " <>
+      "Group the remaining phrases into niches by search intent. Each niche has a name, " <>
         "an intent and a reading in two sentences: what the people searching want and who answers them today. " <>
         "Every phrase goes into one niche or into the rejected ones.",
       "Write every niche name, intent, reading and rejection reason in English: the owner of this tool reads " <>
@@ -175,6 +191,7 @@ defmodule Dirmoon.Niches.Grouping do
       "The owner is a small-business owner, not a marketer. Write the names, intents, readings and reasons " <>
         "in plain words: what customers want and what they type into Google. Never use the words niche, " <>
         "phrase, keyword, seed, SERP, CPC, search volume, score or search intent in them.",
+      @naming_rules,
       "Point to phrases only by the ids from the list.",
       "Phrases (id: phrase (monthly volume)):\n" <> Enum.map_join(phrases, "\n", &phrase_line/1)
     ]
@@ -186,9 +203,6 @@ defmodule Dirmoon.Niches.Grouping do
     do: "Mode: existing site, domain: #{HostName.to_unicode(domain)}."
 
   defp mode_line(%Run{mode: :new_idea}), do: "Mode: new idea, the business has no site yet."
-
-  defp priority_services_line([]), do: nil
-  defp priority_services_line(priority_services), do: "Priority services: #{Enum.join(priority_services, ", ")}."
 
   defp city_line(city) when city in [nil, ""], do: nil
   defp city_line(city), do: "The business works in the city of #{city}."

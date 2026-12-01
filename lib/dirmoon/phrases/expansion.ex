@@ -9,6 +9,7 @@ defmodule Dirmoon.Phrases.Expansion do
 
   alias Dirmoon.DataForSEO
   alias Dirmoon.Format
+  alias Dirmoon.Markets
   alias Dirmoon.Phrases
   alias Dirmoon.Phrases.LedgerRows
   alias Dirmoon.Research
@@ -21,7 +22,9 @@ defmodule Dirmoon.Phrases.Expansion do
   @phrase_forms %{one: "real search", other: "real searches"}
 
   @doc """
-  Expands the run's Seeds and stores the Phrases with their country Volumes.
+  Expands the run's Seeds and stores the Phrases with their Market Volumes:
+  the country's, or worldwide ones (asked for without a location) for a
+  whole-world run.
 
   Returns `{:ok, %{result: "412 real searches", output: %{"phrases" => 412, "requests" => 2}}}`,
   `{:error, "No starting searches from step 1"}`, `{:error, "Google has no real searches for these starting ideas"}`
@@ -62,7 +65,7 @@ defmodule Dirmoon.Phrases.Expansion do
   end
 
   defp fetch_batch(run, batch) do
-    request = %{seeds: batch, location_code: run.location_code, language_code: run.language_code}
+    request = Markets.with_location(%{seeds: batch, language_code: run.language_code}, Run.market_location_code(run))
 
     with {:ok, %{rows: rows}} <-
            LedgerRows.fetch(run, %{operation: "phrase_ideas", request: request}, &DataForSEO.phrase_ideas/1) do

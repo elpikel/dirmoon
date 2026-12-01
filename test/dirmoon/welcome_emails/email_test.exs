@@ -133,6 +133,15 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     end
   end
 
+  test "neither email says brief or page plan, nor promises a page to hand over, in its HTML or its plain text" do
+    for kind <- [:welcome, :guide], words = ~r/\bbriefs?\b|page plans?|hand to whoever/i do
+      email = :user |> build() |> Email.build(kind, links())
+
+      refute email.text_body =~ words
+      refute email |> html_document() |> LazyHTML.query("body") |> squish() =~ words
+    end
+  end
+
   defp welcome_words(button) do
     """
     Does anyone search for your idea?
@@ -142,10 +151,8 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     How to start
 
     1. Sign in with your email.
-    2. Describe your idea in one sentence and pick a country.
-    3. dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Each topic gets a rating from 0 to 10.
-
-    Already have a website? Paste its address, and dirmoon also reads your site and lists what to fix first.
+    2. Describe your idea in one sentence and pick a country, or the whole world.
+    3. dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Then it tells you which topics to go for, which are harder to get onto Google's first page, and which to skip.
 
     #{button}
     """
@@ -164,8 +171,6 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     3. Can you get onto Google's first page? dirmoon lists who is there now. Blogs, forums and directories are easy to pass. Businesses like yours and big portals are hard.
 
     4. What do competitors charge? Ask, and dirmoon opens your competitors' pages and lists the prices they publish, each with a link.
-
-    Then pick the topic with the best rating, and dirmoon writes a brief for it: the plan and the text for one page, ready to hand to whoever builds your site.
 
     #{button}
     """

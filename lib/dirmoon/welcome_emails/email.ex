@@ -49,13 +49,9 @@ defmodule Dirmoon.WelcomeEmails.Email do
           type: :steps,
           items: [
             "Sign in with your email.",
-            "Describe your idea in one sentence and pick a country.",
-            "dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Each topic gets a rating from 0 to 10."
+            "Describe your idea in one sentence and pick a country, or the whole world.",
+            "dirmoon shows how many times a month people type it into Google, what businesses pay Google for one ad click, and who is on Google's first page. Then it tells you which topics to go for, which are harder to get onto Google's first page, and which to skip."
           ]
-        },
-        %{
-          type: :paragraph,
-          text: "Already have a website? Paste its address, and dirmoon also reads your site and lists what to fix first."
         },
         %{type: :button, label: "Open dirmoon"}
       ],
@@ -98,11 +94,6 @@ defmodule Dirmoon.WelcomeEmails.Email do
                 "Ask, and dirmoon opens your competitors' pages and lists the prices they publish, each with a link."
             }
           ]
-        },
-        %{
-          type: :paragraph,
-          text:
-            "Then pick the topic with the best rating, and dirmoon writes a brief for it: the plan and the text for one page, ready to hand to whoever builds your site."
         },
         %{type: :button, label: "Test an idea"}
       ],

@@ -7,6 +7,12 @@ defmodule Dirmoon.Markets do
   `config :dirmoon, :market_lists_max_age_days`. A fetch that fails or
   answers an empty list leaves the stored rows in use; with nothing stored it
   is an error the new research screen shows.
+
+  A run may also target no country: the whole world. Its Volumes are asked
+  for without a location and kept in the shared Metrics under one reserved
+  location code (`world_location_code/0`); Google has no worldwide first
+  page, so its first pages are read as seen from the country configured as
+  `first_page_country_for_world` in `config :dirmoon, Dirmoon.Markets`.
   """
 
   import Ecto.Query
@@ -17,6 +23,7 @@ defmodule Dirmoon.Markets do
   alias Dirmoon.Repo
 
   @default_market %{country_code: "US", language_code: "en"}
+  @world_location_code 0
 
   @doc """
   The countries a run can target, sorted by name: `{:ok, [%Country{}]}`, or
@@ -33,14 +40,52 @@ defmodule Dirmoon.Markets do
 
   @doc """
   The stored country and language with the given codes, each nil when the
-  code is missing or not in the stored lists. Never asks the keyword API.
+  code is missing or not in the stored lists, and, for no country (the
+  whole world), the stored country its first pages are read from
+  (`first_page_country_code/0`; nil when it isn't stored). Never asks the
+  keyword API.
   """
+  def find_market(%{country_code: nil, language_code: language_code}) do
+    %{
+      country: nil,
+      language: find_stored(Language, language_code: language_code),
+      first_page_country: find_stored(Country, country_code: first_page_country_code())
+    }
+  end
+
   def find_market(%{country_code: country_code, language_code: language_code}) do
     %{
       country: find_stored(Country, country_code: country_code),
-      language: find_stored(Language, language_code: language_code)
+      language: find_stored(Language, language_code: language_code),
+      first_page_country: nil
     }
   end
+
+  @doc """
+  The ISO code of the country whose Google first page a whole-world run
+  reads (`config :dirmoon, Dirmoon.Markets`, `first_page_country_for_world`).
+  """
+  def first_page_country_code do
+    :dirmoon
+    |> Application.fetch_env!(__MODULE__)
+    |> Keyword.fetch!(:first_page_country_for_world)
+  end
+
+  @doc """
+  The location code the shared Metrics of a whole-world run are kept under.
+  No keyword API location has it: a worldwide request is sent without a
+  location (`with_location/2`).
+  """
+  def world_location_code, do: @world_location_code
+
+  @doc """
+  A keyword API request for `location_code`: with that `location_code`, or
+  without any for `world_location_code/0`, which asks for worldwide figures.
+  """
+  def with_location(request, @world_location_code) when is_map(request), do: request
+
+  def with_location(request, location_code) when is_map(request) and is_integer(location_code),
+    do: Map.put(request, :location_code, location_code)
 
   @doc """
   The market a first run starts from: the United States, in English.

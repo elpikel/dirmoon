@@ -6,7 +6,7 @@ defmodule Dirmoon.LLM.DemoTest do
   alias Dirmoon.Pages.Placeholders
 
   test "seeds are twelve lowercase phrases from the description with city variants, plus six questions" do
-    input = %{description: "Hotel dla Psów i opieka nad kotami", city: "Gdańsk", priority_services: ["Strzyżenie psów"]}
+    input = %{description: "Hotel dla Psów i opieka nad kotami", city: "Gdańsk"}
 
     assert {:ok, %{"seeds" => seeds, "questions" => questions}, cost} = Demo.structured(request(:seeds, input))
 
@@ -21,7 +21,7 @@ defmodule Dirmoon.LLM.DemoTest do
   end
 
   test "seeds without a city have no city variants and still number twelve" do
-    input = %{description: "Hotel dla psów", city: nil, priority_services: nil}
+    input = %{description: "Hotel dla psów", city: nil}
 
     assert {:ok, %{"seeds" => seeds}, _cost} = Demo.structured(request(:seeds, input))
 

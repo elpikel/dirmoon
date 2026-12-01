@@ -45,6 +45,9 @@ defmodule Dirmoon.Workers.SendWelcomeEmail do
     end
   end
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 1)
+
   defp known_kind(kind_name), do: Enum.find(WelcomeEmails.kinds(), &(Atom.to_string(&1) == kind_name))
 
   defp email_links(%{"app_url" => app_url, "stop_url" => stop_url, "mark_url" => mark_url}) do

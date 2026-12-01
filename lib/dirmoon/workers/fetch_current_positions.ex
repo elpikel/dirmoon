@@ -15,6 +15,9 @@ defmodule Dirmoon.Workers.FetchCurrentPositions do
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 6, &fetch_then_enqueue_matching/1)
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
+
   defp fetch_then_enqueue_matching(run) do
     outcome = CurrentPositions.fetch(run)
     if finished?(outcome), do: SiteScans.enqueue_matching(run)

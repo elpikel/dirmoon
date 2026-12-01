@@ -21,4 +21,7 @@ defmodule Dirmoon.Workers.WriteBrief do
         outcome
     end
   end
+
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
 end

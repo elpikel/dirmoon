@@ -310,7 +310,6 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     run =
       insert(:run,
         description: "Hotel dla psów pod miastem",
-        priority_services: ["hotel dla psów", "spacery z psem"],
         city: "Gdańsk",
         steps: build_run_steps()
       )
@@ -327,7 +326,6 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
 
     assert_received {:llm_request, %{prompt: prompt, system: system}}
     assert prompt =~ "Hotel dla psów pod miastem"
-    assert prompt =~ "hotel dla psów, spacery z psem"
     assert prompt =~ "Gdańsk"
     assert prompt =~ "new idea"
     assert system =~ "ids"
@@ -369,6 +367,43 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
 
     assert prompt =~
              "Never use the words niche, phrase, keyword, seed, SERP, CPC, search volume, score or search intent in them."
+  end
+
+  test "the prompt asks for topic names that say what people look for in the business's own words" do
+    run = insert(:run, description: "Naprawa rowerów u klienta", city: "Gdańsk", steps: build_run_steps())
+    kept = phrase_in_run(run, "mobilny serwis rowerowy gdańsk cennik", 30)
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:llm_request, request})
+      answer(%{"niches" => [niche_answer("Prices for mobile bike repair in Gdańsk", [kept.id])], "rejected" => []})
+    end)
+
+    :ok = perform_job(FilterAndGroup, %{run_id: run.id})
+
+    assert_received {:llm_request, %{prompt: prompt}}
+    assert prompt =~ "Name each niche so a small-business owner understands the name without opening the niche."
+
+    assert prompt =~
+             "The name says what the people searching are looking for, in plain English, and names the thing itself " <>
+               "in the words the business description uses for it, not in words of your own."
+
+    assert prompt =~
+             "Never use an idiom, a metaphor or a shorthand the description doesn't use, a marketing word, " <>
+               ~s{or a label that leaves the thing out (such as "Prices" or "Local offers").}
+
+    assert prompt =~ "When the phrases name a place, the name includes it."
+    assert prompt =~ "When two niches differ only by a place or by one detail, their names show that difference."
+
+    assert prompt =~
+             "Write the name in sentence case, without a full stop at the end, as short as it can be while it still names the thing."
+
+    assert prompt =~ ~s("Big-day bakes" → "Wedding cakes to order")
+    assert prompt =~ ~s("Prices" → "Wedding cake prices in Leeds")
+    refute prompt =~ "bike"
+    assert prompt =~ "Drop the phrases that are not about this business and give a short reason for each."
+    assert prompt =~ "Every phrase goes into one niche or into the rejected ones."
+    assert prompt =~ "Point to phrases only by the ids from the list."
   end
 
   test "the prompt of an existing site names its domain" do
@@ -551,6 +586,10 @@ defmodule Dirmoon.Workers.FilterAndGroupTest do
     assert %Run{status: :failed} = Repo.get!(Run, run.id)
     assert Niche |> from(as: :niche) |> where([niche: niche], niche.run_id == ^run.id) |> Repo.all() == []
     assert all_enqueued() == []
+  end
+
+  test "a Step 4 job is stopped after 10 minutes, twice its one LLM request at most" do
+    assert FilterAndGroup.timeout(%Oban.Job{}) == to_timeout(minute: 10)
   end
 
   defp phrase_in_run(run, text, search_volume) do

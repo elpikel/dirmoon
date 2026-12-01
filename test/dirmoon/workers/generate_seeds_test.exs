@@ -54,21 +54,6 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert seeds == seed_list(20)
   end
 
-  test "the prompt asks for seeds about the Priority Services first" do
-    run = insert(:run, priority_services: ["strzyżenie psów", "kąpiel psów"], steps: build_run_steps())
-    test_process = self()
-
-    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
-      send(test_process, {:llm_request, request})
-      valid_answer()
-    end)
-
-    :ok = perform_job(GenerateSeeds, %{run_id: run.id})
-
-    assert_received {:llm_request, %{prompt: prompt, input: %{priority_services: ["strzyżenie psów", "kąpiel psów"]}}}
-    assert prompt =~ "First give seed phrases about these services: strzyżenie psów, kąpiel psów"
-  end
-
   test "the prompt asks for city variants when the run has a city" do
     run = insert(:run, city: "Gdańsk", steps: build_run_steps())
     test_process = self()
@@ -140,6 +125,22 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert_received {:llm_request, %{prompt: prompt}}
     assert prompt =~ "Country: Brazil. Market language: Portuguese."
     assert prompt =~ "written in Portuguese."
+  end
+
+  test "the prompt of a whole-world run names the whole world as its market, with no country" do
+    run = insert(:whole_world_run, steps: build_run_steps())
+    test_process = self()
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:llm_request, request})
+      valid_answer()
+    end)
+
+    :ok = perform_job(GenerateSeeds, %{run_id: run.id})
+
+    assert_received {:llm_request, %{prompt: prompt}}
+    assert prompt =~ "Market: the whole world, no single country. Market language: English."
+    refute prompt =~ "Country:"
   end
 
   test "the prompt states the mode and the domain of an existing site" do
@@ -258,6 +259,10 @@ defmodule Dirmoon.Workers.GenerateSeedsTest do
     assert %RunStep{status: :failed, error: "The AI gave too few starting searches"} = step(run, 1)
     assert %Run{status: :failed} = Repo.get!(Run, run.id)
     assert all_enqueued() == []
+  end
+
+  test "a Step 1 job is stopped after 10 minutes, twice its one LLM request at most" do
+    assert GenerateSeeds.timeout(%Oban.Job{}) == to_timeout(minute: 10)
   end
 
   defp seed_list(count), do: Enum.map(1..count, &"seed phrase #{&1}")

@@ -116,6 +116,26 @@ defmodule DirmoonWeb.UITest do
     assert has_class?(document, "h1 [data-part=underline] svg[data-part=stroke]", "-z-10")
   end
 
+  test "an underlined phrase gets the headline's lime stroke behind it, without the rocket" do
+    assigns = %{}
+
+    document = parse(~H|<p>Tak, <UI.underlined>ludzie tego szukają</UI.underlined>.</p>|)
+
+    assert document |> LazyHTML.query("p [data-part=underline]") |> LazyHTML.text() == "ludzie tego szukają"
+    assert has_class?(document, "[data-part=underline]", "isolate")
+
+    assert [@underline_path] =
+             document |> LazyHTML.query("[data-part=underline] svg[data-part=stroke] path") |> LazyHTML.attribute("d")
+
+    assert has_class?(document, "[data-part=underline] svg[data-part=stroke] path", "stroke-accent")
+    assert has_class?(document, "[data-part=underline] svg[data-part=stroke]", "-z-10")
+
+    assert document |> LazyHTML.query("[data-part=underline] svg[data-part=stroke][aria-hidden=true]") |> Enum.count() ==
+             1
+
+    assert document |> LazyHTML.query("[data-part=rocket]") |> Enum.count() == 0
+  end
+
   test "the headline's underline ends with a rocket flying off it, hidden on phones" do
     assigns = %{}
 
@@ -219,28 +239,154 @@ defmodule DirmoonWeb.UITest do
     assert has_class?(document, "#sign-in", "text-white")
   end
 
-  test "chips are 36px pill buttons and the dashed variant has a dashed outline" do
+  test "a chip is a 36px outlined pill button on the app's grays" do
     assigns = %{}
 
-    document = parse(~H|<UI.chip id="domain" variant="dashed">+ Domena</UI.chip>|)
+    document = parse(~H|<UI.chip id="example">Example</UI.chip>|)
 
-    assert ["button"] = document |> LazyHTML.query("button#domain") |> LazyHTML.attribute("type")
-    assert has_class?(document, "#domain", "min-h-9")
-    assert has_class?(document, "#domain", "rounded-pill")
-    assert has_class?(document, "#domain", "border-dashed")
-    assert has_class?(document, "#domain", "border-app-line-strong")
-    assert has_class?(document, "#domain", "text-on-app-2")
-  end
-
-  test "the outline chip is outlined on the app's grays" do
-    assigns = %{}
-
-    document = parse(~H|<UI.chip id="example" variant="outline">Example</UI.chip>|)
-
+    assert ["button"] = document |> LazyHTML.query("button#example") |> LazyHTML.attribute("type")
     assert has_class?(document, "#example", "min-h-9")
+    assert has_class?(document, "#example", "rounded-pill")
     assert has_class?(document, "#example", "border-app-line-strong")
     assert has_class?(document, "#example", "text-on-app-2")
-    refute has_class?(document, "#example", "border-dashed")
+  end
+
+  test "a picker shows the chosen option's name and posts its value through a hidden input under the field's name" do
+    assigns = %{field: to_form(%{"country_code" => "PL"}, as: :run)[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}, {"French Polynesia", "PF"}]}
+      />
+      """)
+
+    assert ["run[country_code]"] =
+             document |> LazyHTML.query("input#country-value[type=hidden]") |> LazyHTML.attribute("name")
+
+    assert ["PL"] = document |> LazyHTML.query("#country-value") |> LazyHTML.attribute("value")
+    assert ["Poland"] = document |> LazyHTML.query("input#country[role=combobox]") |> LazyHTML.attribute("value")
+    assert ["country-listbox"] = document |> LazyHTML.query("#country") |> LazyHTML.attribute("aria-controls")
+    assert document |> LazyHTML.query("label.sr-only[for=country]") |> LazyHTML.text() |> String.trim() == "Country"
+
+    assert document |> LazyHTML.query("#country-listbox [role=option]") |> LazyHTML.attribute("aria-selected") ==
+             ["true", "false"]
+
+    assert ["10"] = document |> LazyHTML.query("#country-picker") |> LazyHTML.attribute("data-shown-matches")
+    assert document |> LazyHTML.query("#country-picker[data-invalid]") |> Enum.empty?()
+  end
+
+  test "a picker given a label look shows its label above the field, still naming the field and its list" do
+    assigns = %{field: to_form(%{"country_code" => "PL"}, as: :run)[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        label_class="font-mono"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}]}
+      />
+      """)
+
+    assert document
+           |> LazyHTML.query("#country-picker > label.font-mono[for=country]")
+           |> LazyHTML.text()
+           |> String.trim() ==
+             "Country"
+
+    assert document |> LazyHTML.query("#country-picker label.sr-only") |> Enum.empty?()
+    assert ["Country"] = document |> LazyHTML.query("#country-listbox") |> LazyHTML.attribute("aria-label")
+  end
+
+  test "a picker's open list lies over the content under its field, exactly as wide as the field" do
+    assigns = %{field: to_form(%{"country_code" => "PL"}, as: :run)[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}]}
+      />
+      """)
+
+    assert [classes] =
+             document
+             |> LazyHTML.query("#country-control.relative > [data-part=popup][hidden]")
+             |> LazyHTML.attribute("class")
+
+    assert MapSet.subset?(MapSet.new(~w(absolute top-full left-0 w-full z-20)), MapSet.new(String.split(classes)))
+    refute classes =~ "min-w-"
+  end
+
+  test "a picker with errors shows them under one element whose id its root names for the text field to point at" do
+    form = to_form(%{"country_code" => "XX"}, as: :run, errors: [country_code: {"is not available", []}])
+    assigns = %{field: form[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}]}
+      />
+      """)
+
+    assert ["country-error"] =
+             document |> LazyHTML.query("#country-picker[data-invalid]") |> LazyHTML.attribute("data-error-id")
+
+    assert document |> LazyHTML.query("#country-picker #country-error") |> LazyHTML.text() =~ "is not available"
+    assert document |> LazyHTML.query("#country-control #country-error") |> Enum.empty?()
+  end
+
+  test "a picker without errors has no error element for its text field to point at" do
+    assigns = %{field: to_form(%{"country_code" => "PL"}, as: :run)[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Poland", "PL"}]}
+      />
+      """)
+
+    assert ["country-error"] = document |> LazyHTML.query("#country-picker") |> LazyHTML.attribute("data-error-id")
+    assert document |> LazyHTML.query("#country-error") |> Enum.empty?()
+    assert document |> LazyHTML.query("#country-picker[data-invalid]") |> Enum.empty?()
+  end
+
+  test "a picker option may have an empty value, chosen when the field is empty" do
+    assigns = %{field: to_form(%{"country_code" => ""}, as: :run)[:country_code]}
+
+    document =
+      parse(~H"""
+      <UI.picker
+        id="country"
+        field={@field}
+        label="Country"
+        icon="hero-globe-alt"
+        options={[{"Everywhere", ""}, {"Poland", "PL"}]}
+      />
+      """)
+
+    assert ["Everywhere"] = document |> LazyHTML.query("#country") |> LazyHTML.attribute("value")
+
+    assert document |> LazyHTML.query("#country-listbox [role=option]") |> LazyHTML.attribute("aria-selected") ==
+             ["true", "false"]
   end
 
   test "an app sidebar link is 44px tall and the active one is filled and marked as the current page" do
@@ -259,6 +405,12 @@ defmodule DirmoonWeb.UITest do
     assert ["page"] = document |> LazyHTML.query("a#new") |> LazyHTML.attribute("aria-current")
     assert has_class?(document, "#new", "bg-app-selected")
     assert has_class?(document, "#new", "border-app-line-strong")
+    assert has_class?(document, "#new", "relative")
+    assert document |> LazyHTML.query("a#new > [data-part=current-bar][aria-hidden=true]") |> Enum.count() == 1
+    assert has_class?(document, "#new [data-part=current-bar]", "bg-accent")
+    assert has_class?(document, "#new [data-part=current-bar]", "rounded-pill")
+    assert has_class?(document, "#new [data-part=current-bar]", "w-[3px]")
+    assert document |> LazyHTML.query("a#runs [data-part=current-bar]") |> Enum.count() == 0
     assert document |> LazyHTML.query("a#runs[aria-current]") |> Enum.count() == 0
     assert has_class?(document, "#runs", "border-transparent")
     assert has_class?(document, "#runs", "text-on-app-2")
@@ -279,26 +431,6 @@ defmodule DirmoonWeb.UITest do
     assert has_class?(document, "#stopped", "text-on-app-muted")
     assert has_class?(document, "#running", "rounded-pill")
     assert has_class?(document, "#running", "border-app-line-strong")
-  end
-
-  test "a stat tile shows its label above the value and can highlight the value" do
-    assigns = %{}
-
-    document = parse(~H|<UI.stat_tile id="tile" label="Average CPC" value="[CPC]" highlight />|)
-
-    assert has_class?(document, "#tile", "bg-app-raised")
-    assert document |> LazyHTML.query("#tile [data-part=label]") |> LazyHTML.text() == "Average CPC"
-    assert document |> LazyHTML.query("#tile [data-part=value]") |> LazyHTML.text() == "[CPC]"
-    assert has_class?(document, "#tile [data-part=value]", "text-app-good")
-  end
-
-  test "a stat tile without highlight draws the value in the app's primary text" do
-    assigns = %{}
-
-    document = parse(~H|<UI.stat_tile id="tile" label="Average CPC" value="[CPC]" />|)
-
-    assert has_class?(document, "#tile [data-part=value]", "text-on-app")
-    refute has_class?(document, "#tile [data-part=value]", "text-app-good")
   end
 
   test "the prompt box on the landing page is white with an ink border and the lime edge" do
@@ -322,21 +454,6 @@ defmodule DirmoonWeb.UITest do
 
     refute has_class?(document, "#box", "shadow-prompt")
     refute has_class?(document, "#box", "bg-white")
-  end
-
-  test "the run stopped note links to the run's screen in the accent on the app's grays" do
-    run = insert(:run)
-    assigns = %{run: run}
-
-    document =
-      parse(~H"""
-      <UI.run_stopped_note id="note" link_id="resume" run={@run}>
-        Research jest zatrzymany.
-      </UI.run_stopped_note>
-      """)
-
-    assert has_class?(document, "#note", "text-on-app-2")
-    assert ["/app/runs/#{run.id}"] == document |> LazyHTML.query("#resume") |> LazyHTML.attribute("href")
   end
 
   test "the stylesheet defines every design token with the value from the handover" do

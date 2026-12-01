@@ -10,7 +10,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
   alias Dirmoon.Research.RunStep
   alias Dirmoon.Workers.FetchCurrentPositions
   alias Dirmoon.Workers.MatchSitePages
-  alias Dirmoon.Workers.ScoreNiches
+  alias Dirmoon.Workers.RecommendNiches
 
   @domain "kancelaria-testowa.pl"
 
@@ -22,7 +22,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
 
     assert %RunStep{status: :done} = step(run, 6)
     assert_enqueued(worker: MatchSitePages, args: %{run_id: run.id})
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
   test "a step that fails its attempt enqueues no matching" do
@@ -75,7 +75,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
            } = step(run, 6)
 
     assert %RunPhrase{current_position_url: ^url} = Repo.get!(RunPhrase, phrase.id)
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
   test "a first page of the run with the site on it gives that search its position and address" do
@@ -174,7 +174,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
              }
            } = step(run, 6)
 
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
 
     wait_again(run, 6)
     assert :ok = perform_job(FetchCurrentPositions, %{run_id: run.id})
@@ -198,7 +198,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
              output: %{"sources" => ["first_pages"], "ranked_phrases_unavailable" => "Demo Data has no ranked phrases"}
            } = step(run, 6)
 
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
   test "running the step again clears positions the site no longer has" do
@@ -218,7 +218,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
     assert {:error, "DataForSEO: HTTP 500"} = perform_job(FetchCurrentPositions, %{run_id: run.id})
 
     assert %RunStep{status: :running} = step(run, 6)
-    refute_enqueued(worker: ScoreNiches)
+    refute_enqueued(worker: RecommendNiches)
   end
 
   test "a DataForSEO without credentials fails the step and the run at once" do
@@ -237,7 +237,7 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
 
     assert %RunStep{status: :skipped, result: "New idea, no site yet"} = step(run, 6)
     refute_enqueued(worker: FetchCurrentPositions)
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
   test "a New Idea run that reaches this worker skips the step without looking anything up" do
@@ -247,6 +247,10 @@ defmodule Dirmoon.Workers.FetchCurrentPositionsTest do
 
     assert %RunStep{status: :skipped, result: "New idea, no site yet"} = step(run, 6)
     refute_enqueued(worker: MatchSitePages)
+  end
+
+  test "a Step 6 job is stopped after 10 minutes, its one keyword request well within" do
+    assert FetchCurrentPositions.timeout(%Oban.Job{}) == to_timeout(minute: 10)
   end
 
   defp existing_site_run(domain \\ @domain) do

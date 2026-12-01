@@ -9,6 +9,7 @@ defmodule Dirmoon.Phrases do
   import Ecto.Query
 
   alias Dirmoon.JsonSafe
+  alias Dirmoon.Phrases.Demand
   alias Dirmoon.Phrases.Metrics
   alias Dirmoon.Phrases.Phrase
   alias Dirmoon.Phrases.RunPhrase
@@ -24,7 +25,7 @@ defmodule Dirmoon.Phrases do
   @doc """
   Stores what Expansion returned for a run: upserts the shared Phrases, links
   them to the run and upserts their Metrics for the
-  run's country (`run.location_code`). `rows` are the keyword API's rows
+  run's Market (`Run.market_location_code/1`: its country, or the whole world). `rows` are the keyword API's rows
   (`%{phrase:, search_volume:, cpc:, currency:, trend:, fetched_at:}`),
   possibly from several batches, each with the time its batch was really
   fetched; a Phrase listed twice is stored once (first row wins). A row
@@ -43,7 +44,7 @@ defmodule Dirmoon.Phrases do
 
       rows_by_phrase
       |> Enum.map(fn {phrase, row} -> %{keyword_id: Map.fetch!(phrase_ids, phrase), row: row} end)
-      |> upsert_metrics(run.location_code, now)
+      |> upsert_metrics(Run.market_location_code(run), now)
 
       link_to_run(run, Map.values(phrase_ids), now)
 
@@ -53,9 +54,9 @@ defmodule Dirmoon.Phrases do
 
   @doc """
   The run's Phrases with `phrase` preloaded, `metrics` set to the Metrics for
-  the run's country and `city_metrics` to the Metrics for the run's city
+  the run's Market (its country, or the whole world) and `city_metrics` to the Metrics for the run's city
   location (`nil` when there is none, or the run has no city location),
-  highest country Volume first, then by text. One query.
+  highest Market Volume first, then by text. One query.
 
   `filters` narrows the list: `status: :kept | :rejected`, `niche_id:` (the
   kept Phrases of that Niche), `kept_or_ranked: true` (the kept Phrases and
@@ -113,14 +114,14 @@ defmodule Dirmoon.Phrases do
 
   @doc """
   The run's kept Phrases that are in a Niche, at most `limit`, highest
-  country Volume (`run.location_code`) first, Phrases without a Volume last,
-  then by text.
+  Market Volume (`Run.market_location_code/1`) first, Phrases without a
+  Volume last, then by text.
   """
-  def top_kept_in_niches(%Run{id: run_id, location_code: location_code}, limit) when is_integer(limit) and limit > 0 do
+  def top_kept_in_niches(%Run{id: run_id} = run, limit) when is_integer(limit) and limit > 0 do
     RunPhrase
     |> from(as: :run_phrase)
     |> join(:inner, [run_phrase: run_phrase], phrase in assoc(run_phrase, :phrase), as: :phrase)
-    |> join_location_metrics(location_code)
+    |> join_location_metrics(Run.market_location_code(run))
     |> where([run_phrase: run_phrase], run_phrase.run_id == ^run_id and run_phrase.status == ^:kept)
     |> where([run_phrase: run_phrase], not is_nil(run_phrase.cluster_id))
     |> order_by([phrase: phrase, metrics: metrics], desc_nulls_last: metrics.search_volume, asc: phrase.phrase)
@@ -131,18 +132,17 @@ defmodule Dirmoon.Phrases do
 
   @doc """
   The texts of the run's kept Phrases per Niche they are in, at most
-  `per_niche` of each, in `list_for_run/2`'s order (highest country Volume
+  `per_niche` of each, in `list_for_run/2`'s order (highest Market Volume
   first, then by text). One query. A Niche without kept Phrases is absent.
 
   Returns `%{niche_id => [phrase text]}`.
   """
-  def top_kept_by_niche(%Run{id: run_id, location_code: location_code}, per_niche)
-      when is_integer(per_niche) and per_niche > 0 do
+  def top_kept_by_niche(%Run{id: run_id} = run, per_niche) when is_integer(per_niche) and per_niche > 0 do
     ranked =
       RunPhrase
       |> from(as: :run_phrase)
       |> join(:inner, [run_phrase: run_phrase], phrase in assoc(run_phrase, :phrase), as: :phrase)
-      |> join_location_metrics(location_code)
+      |> join_location_metrics(Run.market_location_code(run))
       |> where([run_phrase: run_phrase], run_phrase.run_id == ^run_id and run_phrase.status == ^:kept)
       |> where([run_phrase: run_phrase], not is_nil(run_phrase.cluster_id))
       |> select([run_phrase: run_phrase, phrase: phrase, metrics: metrics], %{
@@ -166,40 +166,95 @@ defmodule Dirmoon.Phrases do
   end
 
   @doc """
-  The market totals of the run's kept Phrases, per Niche they are in:
-  `volume` is the sum of their country Volumes (`run.location_code`,
-  missing ones counted as 0), `cpc` their Volume-weighted average CPC over
-  the Phrases that have one (the plain average when those Volumes sum to 0,
-  nil when none has a CPC) and `keyword_ids` the Phrases' ids. A Niche
-  without kept Phrases is absent.
+  The market totals of the run's kept Phrases: the `place` the run is
+  judged on, `:city` (`run.city_location_code`) when at least one kept
+  Phrase of the run has a city Volume, otherwise `:country`
+  (`run.location_code`), or `:world` for a whole-world run (its worldwide
+  Metrics, `Run.market_location_code/1`), and `by_niche` the totals in that place per Niche
+  the Phrases are in. A Niche's `demand` is its Demand
+  (`Dirmoon.Phrases.Demand.total/1`: near-identical Phrases counted once,
+  missing Volumes as 0), `cpc` the Phrases' Volume-weighted average CPC over
+  those that have one (the plain average when those Volumes sum to 0, nil
+  when none has a CPC) and `keyword_ids` the Phrases' ids. A Niche without
+  kept Phrases is absent from `by_niche`.
 
-  Returns `%{niche_id => %{volume: integer, cpc: Decimal | nil, keyword_ids: [id]}}`.
+  Returns `%{place: :city | :country | :world, by_niche: %{niche_id => %{demand: integer, cpc: Decimal | nil, keyword_ids: [id]}}}`.
   """
-  def market_totals_by_niche(%Run{id: run_id, location_code: location_code}) do
-    RunPhrase
-    |> from(as: :run_phrase)
-    |> join_location_metrics(location_code)
-    |> where([run_phrase: run_phrase], run_phrase.run_id == ^run_id and run_phrase.status == ^:kept)
-    |> where([run_phrase: run_phrase], not is_nil(run_phrase.cluster_id))
-    |> group_by([run_phrase: run_phrase], run_phrase.cluster_id)
-    |> select([run_phrase: run_phrase, metrics: metrics], {
-      run_phrase.cluster_id,
-      %{
-        volume: type(coalesce(sum(metrics.search_volume), 0), :integer),
-        cpc:
-          type(
-            coalesce(
-              sum(coalesce(metrics.search_volume, 0) * metrics.cpc) /
-                fragment("nullif(?, 0)", filter(sum(coalesce(metrics.search_volume, 0)), not is_nil(metrics.cpc))),
-              avg(metrics.cpc)
-            ),
-            :decimal
-          ),
-        keyword_ids: fragment("array_agg(?)", run_phrase.keyword_id)
-      }
+  def market_totals(%Run{} = run) do
+    kept_phrases = kept_phrase_metrics(run)
+    place = place_judged_from(run, kept_phrases)
+
+    by_niche =
+      kept_phrases
+      |> Enum.reject(&is_nil(&1.niche_id))
+      |> Enum.group_by(& &1.niche_id)
+      |> Map.new(fn {niche_id, niche_phrases} -> {niche_id, niche_market_totals(niche_phrases, place)} end)
+
+    %{place: place, by_niche: by_niche}
+  end
+
+  @doc """
+  The place the run is judged on, by the same rule as `market_totals/1`:
+  `:city` when at least one kept Phrase of the run has a city Volume,
+  otherwise `:country`, and `:world` for a whole-world run. One query
+  asking whether such a Phrase exists; none for a run without a city
+  location.
+  """
+  def judged_place(%Run{city_location_code: city_location_code} = run) do
+    cond do
+      Run.whole_world?(run) -> :world
+      is_nil(city_location_code) -> :country
+      true -> city_or_country(run)
+    end
+  end
+
+  @doc """
+  What the run's Answer says about the kept Phrases of the Niches with
+  `niche_ids` (the Niches on offer) in `place`: how many there are (`kept`)
+  and the `most_typed` one with its Volume, CPC and currency there (ties by
+  text; nil when none is searched there at least once). One query, reading
+  only that place's Metrics.
+
+  Returns `%{kept: integer, most_typed: %{phrase: String.t(), volume: integer, cpc: Decimal | nil, currency: String.t()} | nil}`.
+  """
+  def kept_overview(%Run{} = run, %{place: place, niche_ids: niche_ids}) when is_list(niche_ids) do
+    run
+    |> run_phrases_query()
+    |> only_kept()
+    |> where([run_phrase: run_phrase], run_phrase.cluster_id in ^niche_ids)
+    |> join(:inner, [run_phrase: run_phrase], phrase in assoc(run_phrase, :phrase), as: :phrase)
+    |> join_location_metrics(place_location_code(run, place))
+    |> order_by([phrase: phrase, metrics: metrics], desc_nulls_last: metrics.search_volume, asc: phrase.phrase)
+    |> limit(1)
+    |> select([run_phrase: run_phrase, phrase: phrase, metrics: metrics], %{
+      kept: over(count(run_phrase.id)),
+      phrase: phrase.phrase,
+      volume: metrics.search_volume,
+      cpc: metrics.cpc,
+      currency: metrics.currency
     })
+    |> Repo.one()
+    |> overview()
+  end
+
+  @doc """
+  The Niche's monthly searches in `place` (the place the run is judged on,
+  `judged_place/1`), summed over its kept Phrases with near-identical ones
+  counted once (`Dirmoon.Phrases.Demand.trend/1`), oldest month first; an
+  empty list when none of them has monthly figures. One query, reading only
+  that Niche's Phrases.
+
+  Returns `[%{year: integer, month: integer, volume: integer}]`.
+  """
+  def trend_for_niche(%Run{} = run, niche_id, place) when place in [:city, :country, :world] do
+    run
+    |> run_phrases_query()
+    |> only_kept()
+    |> where([run_phrase: run_phrase], run_phrase.cluster_id == ^niche_id)
+    |> join_location_metrics(place_location_code(run, place))
+    |> select([metrics: metrics], %{volume: metrics.search_volume, cpc: metrics.cpc, trend: metrics.trend})
     |> Repo.all()
-    |> Map.new()
+    |> Demand.trend()
   end
 
   @doc """
@@ -280,6 +335,24 @@ defmodule Dirmoon.Phrases do
   end
 
   @doc """
+  Makes the run's kept Phrases with the given Phrase ids (`keyword_id`)
+  Rejected Phrases with the reason, out of their Niche. Phrases of other
+  runs, and Phrases already rejected, change nothing. Returns how many
+  Phrases were rejected.
+  """
+  def reject_kept(%Run{} = run, %{keyword_ids: keyword_ids, reason: reason})
+      when is_list(keyword_ids) and is_binary(reason) do
+    {count, _rows} =
+      run
+      |> run_phrases_query()
+      |> only_kept()
+      |> where([run_phrase: run_phrase], run_phrase.keyword_id in ^keyword_ids)
+      |> reject_all(reason)
+
+    count
+  end
+
+  @doc """
   Rejects, with the reason, every kept Phrase of the run that isn't in a
   Niche. Returns how many Phrases were rejected.
   """
@@ -333,6 +406,105 @@ defmodule Dirmoon.Phrases do
 
       {:ok, %{matched: length(stored_positions), quick_wins: Enum.count(stored_positions, &quick_win?/1)}}
     end)
+  end
+
+  defp kept_phrase_metrics(%Run{} = run) do
+    run
+    |> run_phrases_query()
+    |> only_kept()
+    |> join_location_metrics(Run.market_location_code(run))
+    |> select([run_phrase: run_phrase, metrics: metrics], %{
+      niche_id: run_phrase.cluster_id,
+      keyword_id: run_phrase.keyword_id,
+      market: %{volume: metrics.search_volume, cpc: metrics.cpc, trend: metrics.trend}
+    })
+    |> merge_city_figures(run)
+    |> Repo.all()
+  end
+
+  defp only_kept(query), do: where(query, [run_phrase: run_phrase], run_phrase.status == ^:kept)
+
+  defp place_location_code(%Run{city_location_code: city_location_code}, :city), do: city_location_code
+  defp place_location_code(%Run{} = run, _country_or_world), do: Run.market_location_code(run)
+
+  defp merge_city_figures(query, %Run{city_location_code: nil}) do
+    select_merge(query, %{city: nil})
+  end
+
+  defp merge_city_figures(query, %Run{city_location_code: city_location_code}) do
+    query
+    |> join(:left, [run_phrase: run_phrase], city_metrics in Metrics,
+      as: :city_metrics,
+      on: city_metrics.keyword_id == run_phrase.keyword_id and city_metrics.location_code == ^city_location_code
+    )
+    |> select_merge([city_metrics: city_metrics], %{
+      city: %{volume: city_metrics.search_volume, cpc: city_metrics.cpc, trend: city_metrics.trend}
+    })
+  end
+
+  defp city_or_country(%Run{city_location_code: city_location_code} = run) do
+    city_searched =
+      run
+      |> run_phrases_query()
+      |> only_kept()
+      |> join_location_metrics(city_location_code)
+      |> where([metrics: metrics], not is_nil(metrics.search_volume))
+
+    if Repo.exists?(city_searched), do: :city, else: :country
+  end
+
+  defp place_judged_from(run, kept_phrases) do
+    cond do
+      Run.whole_world?(run) -> :world
+      Enum.any?(kept_phrases, &city_volume?/1) -> :city
+      true -> :country
+    end
+  end
+
+  defp city_volume?(%{city: %{volume: volume}}) when is_integer(volume), do: true
+  defp city_volume?(_kept_phrase), do: false
+
+  defp overview(nil), do: %{kept: 0, most_typed: nil}
+
+  defp overview(%{kept: kept, volume: volume} = top) when is_integer(volume) and volume > 0 do
+    %{kept: kept, most_typed: Map.take(top, [:phrase, :volume, :cpc, :currency])}
+  end
+
+  defp overview(%{kept: kept}), do: %{kept: kept, most_typed: nil}
+
+  defp niche_market_totals(niche_phrases, place) do
+    figures = Enum.map(niche_phrases, &place_figures(&1, place))
+
+    %{
+      demand: Demand.total(figures),
+      cpc: volume_weighted_cpc(figures),
+      keyword_ids: Enum.map(niche_phrases, & &1.keyword_id)
+    }
+  end
+
+  defp place_figures(%{city: city_figures}, :city), do: city_figures
+  defp place_figures(%{market: market_figures}, _country_or_world), do: market_figures
+
+  defp volume_weighted_cpc(figures) do
+    figures
+    |> Enum.reject(&is_nil(&1.cpc))
+    |> Enum.map(&%{volume: &1.volume || 0, cpc: &1.cpc})
+    |> weighted_average_cpc()
+  end
+
+  defp weighted_average_cpc([]), do: nil
+
+  defp weighted_average_cpc(priced) do
+    case priced |> Enum.map(& &1.volume) |> Enum.sum() do
+      0 ->
+        priced |> Enum.map(& &1.cpc) |> Enum.reduce(&Decimal.add/2) |> Decimal.div(length(priced))
+
+      total_volume ->
+        priced
+        |> Enum.map(&Decimal.mult(&1.cpc, &1.volume))
+        |> Enum.reduce(&Decimal.add/2)
+        |> Decimal.div(total_volume)
+    end
   end
 
   defp best_positions_by_phrase(rows) do
@@ -397,11 +569,11 @@ defmodule Dirmoon.Phrases do
     )
   end
 
-  defp list_query(%Run{id: run_id, location_code: location_code} = run) do
+  defp list_query(%Run{id: run_id} = run) do
     RunPhrase
     |> from(as: :run_phrase)
     |> join(:inner, [run_phrase: run_phrase], phrase in assoc(run_phrase, :phrase), as: :phrase)
-    |> join_location_metrics(location_code)
+    |> join_location_metrics(Run.market_location_code(run))
     |> merge_city_metrics(run)
     |> where([run_phrase: run_phrase], run_phrase.run_id == ^run_id)
     |> order_by([phrase: phrase, metrics: metrics], desc_nulls_last: metrics.search_volume, asc: phrase.phrase)

@@ -75,12 +75,12 @@ defmodule DirmoonWeb.CoreComponents do
         <.icon
           :if={@kind == :info}
           name="hero-information-circle"
-          class={["mt-0.5 size-5 shrink-0", text_class(@surface)]}
+          class={["size-5 shrink-0", text_class(@surface)]}
         />
         <.icon
           :if={@kind == :error}
           name="hero-exclamation-circle"
-          class="mt-0.5 size-5 shrink-0 text-warn"
+          class="size-5 shrink-0 text-warn"
         />
         <div class="flex-1 text-wrap">
           <p class={flash_message_class(@surface)}>{msg}</p>

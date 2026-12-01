@@ -42,7 +42,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
 
     assert [%Brief.Section{question: "Czy pies może zostać na noc?"}, _second, _third, _fourth] = brief.sections
 
-    assert %RunStep{status: :done, result: "Brief ready: Hotel dla psa"} = step(run, 8)
+    assert %RunStep{status: :done, result: "Page plan ready: Hotel dla psa"} = step(run, 8)
     assert %Run{status: :awaiting_choice} = Repo.get!(Run, run.id)
   end
 
@@ -205,14 +205,14 @@ defmodule Dirmoon.Workers.WriteBriefTest do
       {:ok, brief_answer(%{"phrases" => [phrase], "sections" => []}), Decimal.new("0.01")}
     end)
 
-    assert {:error, "The model returned an invalid brief"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
+    assert {:error, "The model returned an invalid page plan"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
 
     assert ApiRequest
            |> from(as: :api_request)
            |> where([api_request: api_request], api_request.run_id == ^run.id)
            |> Repo.all() == []
 
-    assert {:error, "The model returned an invalid brief"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 2)
+    assert {:error, "The model returned an invalid page plan"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 2)
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
   end
 
@@ -224,7 +224,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
 
     expect(Dirmoon.LLMMock, :structured, 1, fn _request -> {:ok, ["nie obiekt"], Decimal.new("0.01")} end)
 
-    assert {:error, "The model returned an invalid brief"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
+    assert {:error, "The model returned an invalid page plan"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
 
     assert Repo.all_by(ApiRequest, run_id: run.id) == []
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
@@ -243,7 +243,7 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     :ok = perform_job(WriteBrief, %{run_id: run.id})
     record_invalid_brief_and_write_again(run, page)
 
-    assert {:error, "The model returned an invalid brief"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
+    assert {:error, "The model returned an invalid page plan"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 1)
 
     assert %Page{status: :writing, brief: nil} = Repo.get!(Page, page.id)
   end
@@ -257,9 +257,9 @@ defmodule Dirmoon.Workers.WriteBriefTest do
 
     expect(Dirmoon.LLMMock, :structured, 1, fn _request -> {:ok, %{"h1" => "Bez sekcji"}, Decimal.new("0.01")} end)
 
-    assert {:cancel, "The model returned an invalid brief"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 3)
+    assert {:cancel, "The model returned an invalid page plan"} = perform_job(WriteBrief, %{run_id: run.id}, attempt: 3)
 
-    assert %Page{status: :failed, error: "The model returned an invalid brief"} = Repo.get!(Page, page.id)
+    assert %Page{status: :failed, error: "The model returned an invalid page plan"} = Repo.get!(Page, page.id)
     assert %RunStep{status: :failed} = step(run, 8)
     assert %Run{status: :failed} = Repo.get!(Run, run.id)
 
@@ -331,6 +331,10 @@ defmodule Dirmoon.Workers.WriteBriefTest do
     assert :ok = perform_job(WriteBrief, %{run_id: run.id})
 
     assert %RunStep{status: :skipped, result: "No page to write"} = step(run, 8)
+  end
+
+  test "a Step 8 job is stopped after 10 minutes, twice its one LLM request at most" do
+    assert WriteBrief.timeout(%Oban.Job{}) == to_timeout(minute: 10)
   end
 
   defp scope_for(account), do: Scope.for_user(build(:user), account)

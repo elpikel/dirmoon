@@ -4,8 +4,10 @@ defmodule DirmoonWeb.SiteScanLiveTest do
 
   import Phoenix.LiveViewTest
 
+  alias Dirmoon.Format
   alias Dirmoon.Repo
   alias Dirmoon.SiteScans
+  alias Dirmoon.Workers.FailOrphanedWork
   alias Dirmoon.Workers.ScanSite
 
   test "a finished scan shows its Findings under plain questions, the topics people search for first", %{conn: conn} do
@@ -160,7 +162,7 @@ defmodule DirmoonWeb.SiteScanLiveTest do
   test "topics worth going after with no page are listed, each leading to its topic in the results", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     site_scan = scan(scope, %{status: :done, facts: %{"matching" => %{"done" => true, "pages" => 1, "matched" => 0}}})
-    niche = insert(:niche, run: site_scan.run, score: Decimal.new("6"))
+    niche = worth_going_after_niche(site_scan.run)
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{site_scan.run}/site")
 
@@ -169,17 +171,21 @@ defmodule DirmoonWeb.SiteScanLiveTest do
 
     assert has_element?(
              view,
-             ~s(#finding-niches_without_page-niches a[href="/app/runs/#{site_scan.run_id}/results?niche=#{niche.id}&view=niches"]),
+             ~s(#finding-niches_without_page-niches a[href="/app/runs/#{site_scan.run_id}/results?niche=#{niche.id}&view=topics"]),
              niche.name
            )
 
-    assert has_element?(view, "#finding-niches_without_page-niches [data-part=niche]", "typed 0 times a month")
+    assert has_element?(
+             view,
+             "#finding-niches_without_page-niches [data-part=niche]",
+             "typed #{Format.integer(skip_below())} times a month"
+           )
   end
 
   test "topics with two pages list each topic with its pages", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     site_scan = scan(scope, %{status: :done, facts: %{"matching" => %{"done" => true, "pages" => 2, "matched" => 2}}})
-    niche = insert(:niche, run: site_scan.run, score: Decimal.new("6"))
+    niche = worth_going_after_niche(site_scan.run)
     first = insert(:scanned_page, site_scan: site_scan, cluster_id: niche.id, facts: %{"word_count" => 300})
     insert(:scanned_page, site_scan: site_scan, cluster_id: niche.id, facts: %{"word_count" => 300})
 
@@ -211,7 +217,7 @@ defmodule DirmoonWeb.SiteScanLiveTest do
     site_scan = scan(scope, %{status: :done, facts: %{"matching" => %{"done" => true, "pages" => 0, "matched" => 0}}})
 
     for _number <- 1..25 do
-      insert(:niche, run: site_scan.run, score: Decimal.new("6"))
+      worth_going_after_niche(site_scan.run)
       insert(:run_phrase, run: site_scan.run, current_position: Decimal.new("15"))
     end
 
@@ -322,6 +328,37 @@ defmodule DirmoonWeb.SiteScanLiveTest do
     refute has_element?(view, "#site-scan-failed")
   end
 
+  test "a scan whose job a restart lost shows as failed with a plain reason, and the button runs it again", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    site_scan = scan(scope, %{status: :scanning, pages_read: 4})
+
+    lost_job =
+      %{site_scan_id: site_scan.id}
+      |> ScanSite.new()
+      |> Oban.insert!()
+      |> Ecto.Changeset.change(state: "discarded", attempt: 3)
+      |> Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{site_scan.run}/site")
+    assert has_element?(view, "#site-scan-progress")
+
+    assert :ok = perform_job(FailOrphanedWork, %{})
+
+    assert has_element?(
+             view,
+             "#site-scan-failed #site-scan-error",
+             "My reading of the site was interrupted on my side before it finished."
+           )
+
+    view |> element("#retry-site-scan") |> render_click()
+
+    assert [%Oban.Job{id: new_job_id}] =
+             all_enqueued(worker: ScanSite, args: %{site_scan_id: site_scan.id}, state: "available")
+
+    refute new_job_id == lost_job.id
+    assert has_element?(view, "#site-scan-progress")
+  end
+
   test "a scan whose reading stopped part-way says it stopped on my side, and the button picks it up", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     long_ago = DateTime.shift(DateTime.utc_now(:second), hour: -3)
@@ -346,6 +383,7 @@ defmodule DirmoonWeb.SiteScanLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/site")
 
     assert has_element?(view, "#site-scan-empty", "This research has no site.")
+    assert has_element?(view, "#site-scan-empty p", "This research has no site to read.")
     assert has_element?(view, "#site-scan-status-line", "This research has no site to read.")
     assert has_element?(view, ~s(#site-scan-results-link[href="/app/runs/#{run.id}/results"]))
     refute has_element?(view, "#site-scan-summary")
@@ -397,6 +435,15 @@ defmodule DirmoonWeb.SiteScanLiveTest do
 
     insert(:site_scan, Map.merge(%{run: run}, attrs))
   end
+
+  defp worth_going_after_niche(run) do
+    niche = insert(:niche, run: run)
+    metrics = insert(:metrics, location_code: run.location_code, search_volume: skip_below())
+    insert(:run_phrase, run: run, phrase: metrics.phrase, niche: niche)
+    niche
+  end
+
+  defp skip_below, do: :dirmoon |> Application.fetch_env!(Dirmoon.Niches) |> Keyword.fetch!(:skip_below)
 
   defp home_page(site_scan) do
     insert(:scanned_page, site_scan: site_scan, url: "https://#{site_scan.run.domain}/", facts: %{"word_count" => 300})

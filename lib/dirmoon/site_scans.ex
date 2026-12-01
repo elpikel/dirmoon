@@ -28,6 +28,7 @@ defmodule Dirmoon.SiteScans do
 
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.JsonSafe
+  alias Dirmoon.LiveJobs
   alias Dirmoon.Niches
   alias Dirmoon.Phrases
   alias Dirmoon.Repo
@@ -65,9 +66,10 @@ defmodule Dirmoon.SiteScans do
   not read again. Any other scan is returned as it is and nothing is
   enqueued.
 
-  A stale scan's job is one a restart left `executing` for good, so the new
-  job is enqueued past it: only a waiting or retrying job of the scan stops
-  it. The staleness is the guard against two live crawls, since a crawl at
+  A stale scan's job is one a restart left `executing`, so the scan's
+  unfinished jobs are cancelled before the new one is enqueued: otherwise
+  `Oban.Lifeline` could later put the old one back to run beside it. The
+  staleness is the guard against cancelling a live crawl, since a crawl at
   work stores something every few seconds.
 
   Returns `{:ok, site_scan}`, or `{:error, :not_found}` for a run outside
@@ -95,6 +97,35 @@ defmodule Dirmoon.SiteScans do
   end
 
   def stale?(%SiteScan{}), do: false
+
+  @doc """
+  Fails every `:scanning` scan whose `Dirmoon.Workers.ScanSite` job will
+  never run again (`Dirmoon.LiveJobs.any?/2`): `Oban.Lifeline` discarded it
+  after a restart left it `executing` at its last attempt, Oban killed it on
+  its last attempt, or it was cancelled or deleted. The scan becomes
+  `:failed` with `reason`, so the "Your site" screen offers to run it again
+  (`retry/2`). The scanning scans are locked (`FOR NO KEY UPDATE`) while their
+  jobs are looked up and they change, so a `retry/2` in between waits;
+  subscribers are told after it commits. Returns `:ok`.
+  """
+  def fail_orphaned(reason) when is_binary(reason) do
+    {:ok, failed_scans} =
+      Repo.transact(fn ->
+        failed_scans =
+          SiteScan
+          |> from(as: :site_scan)
+          |> where([site_scan: site_scan], site_scan.status == ^:scanning)
+          |> order_by([site_scan: site_scan], asc: site_scan.id)
+          |> lock("FOR NO KEY UPDATE")
+          |> Repo.all()
+          |> Enum.reject(&scan_job_live?/1)
+          |> Enum.map(&(&1 |> Ecto.Changeset.change(status: :failed, error: reason) |> Repo.update!()))
+
+        {:ok, failed_scans}
+      end)
+
+    Enum.each(failed_scans, &broadcast_updated/1)
+  end
 
   @doc """
   Enqueues the matching of an Existing Site run's Scanned Pages to its
@@ -401,12 +432,23 @@ defmodule Dirmoon.SiteScans do
           |> Ecto.Changeset.change(status: :scanning, error: nil)
           |> Repo.update!(force: true)
 
-        enqueue_past_executing(restarted)
+        cancel_scan_jobs(restarted)
+        enqueue(restarted)
         {:ok, restarted}
       end)
 
     broadcast_updated(restarted)
     restarted
+  end
+
+  defp scan_job_live?(%SiteScan{id: site_scan_id}), do: LiveJobs.any?([ScanSite], %{site_scan_id: site_scan_id})
+
+  defp cancel_scan_jobs(%SiteScan{id: site_scan_id}) do
+    Oban.Job
+    |> from(as: :job)
+    |> where([job: job], job.worker == ^Oban.Worker.to_string(ScanSite))
+    |> where([job: job], fragment("? @> ?", job.args, type(^%{site_scan_id: site_scan_id}, :map)))
+    |> Oban.cancel_all_jobs()
   end
 
   defp settle(site_scan, changes) do
@@ -420,14 +462,6 @@ defmodule Dirmoon.SiteScans do
     |> ScanSite.new()
     |> Oban.insert!()
   end
-
-  defp enqueue_past_executing(%SiteScan{id: site_scan_id}) do
-    %{site_scan_id: site_scan_id}
-    |> ScanSite.new(unique: [period: :infinity, fields: [:worker, :args], states: waiting_states()])
-    |> Oban.insert!()
-  end
-
-  defp waiting_states, do: Oban.Job.unique_states(:incomplete) -- [:executing]
 
   defp topic(run_id), do: "site_scans:#{run_id}"
 end

@@ -1,8 +1,8 @@
 defmodule Dirmoon.Research.RunsStatusLine do
   @moduledoc """
-  The status sentence of the runs list ("Results"): one first-person line built from the listed runs' statuses, never by the LLM. It counts the
-  runs and names those in progress, waiting for a Niche choice and failed, in
-  that order. See `docs/design/README.md` section 8.2 and
+  The status sentence of the runs list ("My researches"): one first-person line built from the listed runs' statuses, never by the LLM. It counts the
+  runs and names those in progress, done (awaiting a Niche choice, which the
+  app no longer offers) and failed, in that order. See `docs/design/README.md` section 8.2 and
   `Dirmoon.Research.StatusLine` for a single run's sentence.
   """
 
@@ -15,13 +15,13 @@ defmodule Dirmoon.Research.RunsStatusLine do
 
   @status_clauses [
     %{status: :running, label: "in progress"},
-    %{status: :awaiting_choice, label: "waiting for you to choose a topic"},
+    %{status: :awaiting_choice, label: "done"},
     %{status: :failed, label: "failed"}
   ]
 
   @doc """
   The sentence for the listed runs, e.g. "You have 3 research runs: 1
-  waiting for you to choose a topic."
+  done."
   """
   def sentence([]), do: @empty_sentence
 

@@ -22,10 +22,20 @@ defmodule Dirmoon.DataForSEO.HTTP do
   the cost it reports. That includes 40204, the account having no
   subscription to that API, whether DataForSEO reports it for the task or
   for the whole request: asking again can't help until the owner
-  subscribes. Two kinds of task failure
-  are an error to retry instead, like a failed request: any other refusal
-  of the account's access, funds or rate (40100–40199, 40200–40299), and
-  DataForSEO's internal errors (50000–59999), which may pass. A
+  subscribes. Two kinds of task failure are an error to retry instead,
+  like a failed request: a refusal of the account's access, funds or rate
+  (40100, 40200–40299 but 40204; the other 401xx codes, 40101 aside, are
+  unverified and handled the same way), and a failure of DataForSEO's own
+  search fetch, which may pass: 40101 and the internal errors
+  (50000–59999). That 40101 is such a failure, not an access refusal, comes
+  from the owner's DataForSEO request log of 2026-12-01: function
+  `live/advanced`, status 40101, message "Internal SE Server Error.".
+
+  The top 10 tells that second kind apart: a task failing with 40101 or an
+  internal error, or a whole request failing with an internal error, is
+  `{:service_error, %{status_code:, message:}}`, so Step 5 can leave that
+  one search unchecked and say why. Any other failure of the top 10,
+  unknown codes included, is the plain message. A
   Business Profile lookup that finds nothing (no item, no result, or "No
   Search Results.") is `profile: nil`. The indexed page
   count is the `se_results_count` of a `site:` search on the organic SERP
@@ -50,6 +60,7 @@ defmodule Dirmoon.DataForSEO.HTTP do
   @ok_status 20_000
   @no_search_results_status 40_102
   @account_refusal_statuses 40_100..40_299
+  @google_fetch_error_status 40_101
   @no_subscription_status 40_204
   @internal_error_statuses 50_000..59_999
   @currency "USD"
@@ -61,25 +72,28 @@ defmodule Dirmoon.DataForSEO.HTTP do
   @google_redirect_prefix "https://google.com/goto?"
   @breadcrumb_separator "›"
 
+  defguardp google_fetch_failure?(status_code)
+            when status_code == @google_fetch_error_status or status_code in @internal_error_statuses
+
   @impl DataForSEO
-  def phrase_ideas(%{seeds: seeds, location_code: location_code, language_code: language_code}) do
+  def phrase_ideas(%{seeds: seeds, language_code: language_code} = request) do
     with :ok <- DataForSEO.ensure_within_limit(seeds, DataForSEO.max_seeds()),
          {:ok, answer} <-
            post_task(%{
              path: "/v3/keywords_data/google_ads/keywords_for_keywords/live",
-             task: %{keywords: seeds, location_code: location_code, language_code: language_code}
+             task: put_requested_location(%{keywords: seeds, language_code: language_code}, request)
            }) do
       {:ok, with_rows(answer, &phrase_rows/1)}
     end
   end
 
   @impl DataForSEO
-  def search_volumes(%{phrases: phrases, location_code: location_code, language_code: language_code}) do
+  def search_volumes(%{phrases: phrases, language_code: language_code} = request) do
     with :ok <- DataForSEO.ensure_within_limit(phrases, DataForSEO.max_phrases()),
          {:ok, answer} <-
            post_task(%{
              path: "/v3/keywords_data/google_ads/search_volume/live",
-             task: %{keywords: phrases, location_code: location_code, language_code: language_code}
+             task: put_requested_location(%{keywords: phrases, language_code: language_code}, request)
            }) do
       {:ok, with_rows(answer, &phrase_rows/1)}
     end
@@ -90,7 +104,8 @@ defmodule Dirmoon.DataForSEO.HTTP do
     with {:ok, answer} <-
            post_task(%{
              path: "/v3/serp/google/organic/live/advanced",
-             task: %{keyword: phrase, location_code: location_code, language_code: language_code, depth: @serp_depth}
+             task: %{keyword: phrase, location_code: location_code, language_code: language_code, depth: @serp_depth},
+             on_failure: &google_fetch_failure_apart/2
            }) do
       {:ok, with_rows(answer, &serp_rows/1)}
     end
@@ -216,6 +231,9 @@ defmodule Dirmoon.DataForSEO.HTTP do
     end
   end
 
+  defp put_requested_location(task, %{location_code: location_code}), do: Map.put(task, :location_code, location_code)
+  defp put_requested_location(task, _worldwide_request), do: task
+
   defp post_task(%{path: path, task: task} = request),
     do: send_request([method: :post, url: path, json: [task]], Map.get(request, :on_failure, &failed_answer/2))
 
@@ -246,6 +264,12 @@ defmodule Dirmoon.DataForSEO.HTTP do
          on_failure
        ), do: on_failure.(body, body)
 
+  defp task_answer(
+         {:ok, %Req.Response{body: %{"status_code" => status_code, "status_message" => message} = body}},
+         on_failure
+       )
+       when status_code in @internal_error_statuses and is_binary(message), do: on_failure.(body, body)
+
   defp task_answer({:ok, %Req.Response{body: %{"status_message" => message}}}, _on_failure) when is_binary(message),
     do: failure(message)
 
@@ -260,9 +284,17 @@ defmodule Dirmoon.DataForSEO.HTTP do
 
   defp failed_answer(task, _body), do: task |> failure_message() |> failure()
 
+  defp google_fetch_failure_apart(%{"status_code" => status_code} = task, _body)
+       when google_fetch_failure?(status_code) do
+    {:error, message} = task |> failure_message() |> failure()
+    {:error, {:service_error, %{status_code: status_code, message: message}}}
+  end
+
+  defp google_fetch_failure_apart(task, body), do: failed_answer(task, body)
+
   defp unavailable(reason) do
     fn
-      %{"status_code" => status_code} = task, body when status_code in @internal_error_statuses ->
+      %{"status_code" => status_code} = task, body when google_fetch_failure?(status_code) ->
         failed_answer(task, body)
 
       %{"status_code" => status_code} = task, body

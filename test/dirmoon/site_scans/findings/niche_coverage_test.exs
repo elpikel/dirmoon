@@ -11,12 +11,12 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverageTest do
   @matched %{"done" => true, "pages" => 2, "matched" => 1}
 
   test "Niches worth going after with no page are a problem naming each with its monthly searches" do
-    niche = summary(%{volume: 320})
+    niche = summary(%{demand: 320})
 
     assert [%Finding{question: :niche_coverage, level: :problem, figures: %{niches: [figures], niche_count: 1}}] =
              findings(:niches_without_page, %{matching: @matched, pages: [page(@home)], niches: [niche]})
 
-    assert figures == %{id: niche.niche.id, name: niche.niche.name, volume: 320}
+    assert figures == %{id: niche.niche.id, name: niche.niche.name, demand: 320}
   end
 
   test "Niches worth going after that have a page are good news, each with its page" do
@@ -32,17 +32,23 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverageTest do
     assert {id, url} == {with_page.niche.id, service_page.url}
   end
 
-  test "Niches not worth going after or rejected are not listed as missing a page" do
-    low = summary(%{score: Decimal.new("1")})
-    unscored = summary(%{score: nil})
-    rejected = summary(%{status: :rejected})
+  test "Harder Niches are worth going after and are listed as missing a page" do
+    harder = summary(%{recommendation: :harder})
 
-    assert [] =
-             findings(:niches_without_page, %{
-               matching: @matched,
-               pages: [page(@home)],
-               niches: [low, unscored, rejected]
-             })
+    assert [%Finding{figures: %{niches: [%{id: id}], niche_count: 1}}] =
+             findings(:niches_without_page, %{matching: @matched, pages: [page(@home)], niches: [harder]})
+
+    assert id == harder.niche.id
+  end
+
+  test "Skip Niches and rejected ones are not listed as missing a page or as having one" do
+    skip = summary(%{recommendation: :skip})
+    rejected = summary(%{status: :rejected})
+    skip_page = page("https://strona-testowa.example/pominieta", %{cluster_id: skip.niche.id})
+    site = %{matching: @matched, pages: [page(@home), skip_page], niches: [skip, rejected]}
+
+    assert [] = findings(:niches_without_page, site)
+    assert [] = findings(:niches_with_page, site)
   end
 
   test "two pages matched to one Niche are a warning naming the Niche and both pages" do
@@ -209,11 +215,16 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverageTest do
     niche =
       build(:niche,
         id: ExMachina.sequence(:findings_niche_id, & &1),
-        score: Map.get(attributes, :score, Decimal.new("6")),
         status: Map.get(attributes, :status, :proposed)
       )
 
-    %{niche: niche, volume: Map.get(attributes, :volume, 100), cpc: nil, competition: nil}
+    %{
+      niche: niche,
+      demand: Map.get(attributes, :demand, 100),
+      cpc: nil,
+      competition: nil,
+      recommendation: Map.get(attributes, :recommendation, :go)
+    }
   end
 
   defp phrase(position, url), do: build(:run_phrase, current_position: position, current_position_url: url)

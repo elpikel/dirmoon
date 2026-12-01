@@ -26,8 +26,7 @@ defmodule DirmoonWeb.PageHTML do
   @sign_up_form_names [:hero, :closing]
 
   @page_title "Validate your business idea with Google search data"
-  @meta_description "Niche finder: test a business idea with real monthly search volume and keyword competition. " <>
-                      "Or paste your site and get a plain-English list of what to fix."
+  @meta_description "Niche finder: test a business idea with real monthly search volume and keyword competition."
 
   @doc """
   Returns the assigns the landing page template needs: the given sign-up
@@ -244,11 +243,8 @@ defmodule DirmoonWeb.PageHTML do
           title="What are my chances of a successful business?"
         >
           <:lead>
-            dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, or probably not worth it.
+            dirmoon gives you a plain answer: people search for this, they search but not many, or almost nobody does. It sorts the topics into ones to go for, harder ones and ones to skip.
           </:lead>
-          <p data-part="decision" class="m-0 max-w-[640px] text-[17px] leading-normal text-body">
-            Then dirmoon helps you set your business strategy: it shows which topics to go after and writes content you can use on your website and in your ads.
-          </p>
         </.journey_stop>
       </ol>
     </div>
@@ -265,7 +261,6 @@ defmodule DirmoonWeb.PageHTML do
     doc: "launch is the launch pad, arrival the destination flag, question every stop between"
 
   slot :lead, required: true
-  slot :inner_block
 
   defp journey_stop(assigns) do
     ~H"""
@@ -284,7 +279,6 @@ defmodule DirmoonWeb.PageHTML do
           {render_slot(@lead)}
         </p>
       </div>
-      {render_slot(@inner_block)}
     </li>
     """
   end

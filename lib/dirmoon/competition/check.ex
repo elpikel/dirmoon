@@ -1,8 +1,10 @@
 defmodule Dirmoon.Competition.Check do
   @moduledoc """
   Step 5: who holds Google's top 10 for the run's best Phrases. The
-  `serp_phrase_limit` kept Phrases in a Niche with the highest country
-  Volume are checked one by one, in that order:
+  `serp_phrase_limit` kept Phrases in a Niche with the highest Market
+  Volume are checked one by one, in that order (Google's first page is read
+  in the run's city, else its country, else, for a whole-world run, its
+  stored first-page country: `Run.first_page_location_code/1`):
 
     * the top 10 comes from a fresh shared SERP Snapshot when there is one,
       otherwise it is bought through the run's ledger and stored as a new
@@ -18,6 +20,13 @@ defmodule Dirmoon.Competition.Check do
   bought is replayed from its ledger rather than taken from the shared
   snapshots. The step stops between Phrases once the run is no longer
   running.
+
+  When DataForSEO can't fetch one Phrase's first page
+  (`{:service_error, …}` from `DataForSEO.serp_top10/1`), nothing else is
+  asked for it: a warning is logged and, once the step finishes, the Phrase
+  becomes a Rejected Phrase ("Google's first page couldn't be read for this
+  search"), out of its Niche. When no Phrase is checked at all, the step
+  fails with the service's message and rejects nothing.
   """
 
   alias Dirmoon.Competition
@@ -32,8 +41,11 @@ defmodule Dirmoon.Competition.Check do
   alias Dirmoon.Research.Steps
   alias Dirmoon.WebPage.HostName
 
+  require Logger
+
   @step_number Steps.number!(:competition)
   @no_phrases_result "No searches to check"
+  @unreadable_first_page_reason "Google's first page couldn't be read for this search"
   @unlabelled_results_error "The model did not label every result"
   @page_type_names Enum.map(SerpAssessment.page_types(), &Atom.to_string/1)
 
@@ -65,7 +77,10 @@ defmodule Dirmoon.Competition.Check do
   Checks the competition for the run's best Phrases.
 
   Returns `{:ok, %{result: "30 of 30 searches checked", output: output}}` with
-  `output` `%{"checked", "total", "reused_snapshots", "weak", "medium", "strong"}`,
+  `output` `%{"checked", "total", "reused_snapshots", "weak", "medium", "strong",
+  "rejected", "rejected_phrases"}` (`total` counts the picked Phrases still
+  kept; each rejected one is `%{"phrase_id", "location_code", "status_code",
+  "message"}`),
   `{:skip, "No searches to check"}` when no kept Phrase is in a Niche,
   `:stopped` when the run stopped meanwhile,
   `{:error, "The model did not label every result"}`, or the keyword API's
@@ -84,26 +99,49 @@ defmodule Dirmoon.Competition.Check do
     assessments = Competition.assessments_for_run(run)
 
     phrases
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, []}, fn {phrase, checked}, {:ok, assessed} ->
+    |> Enum.reduce_while(%{assessed: [], rejected: []}, fn phrase, progress ->
       case assess(run, %{phrase: phrase, assessment: Map.get(assessments, phrase.id)}) do
         {:ok, assessment} ->
-          broadcast_progress(run, %{phrase: phrase, assessment: assessment, checked: checked, total: total})
-          {:cont, {:ok, [assessment | assessed]}}
+          assessed = [assessment | progress.assessed]
+          broadcast_progress(run, %{phrase: phrase, assessment: assessment, checked: length(assessed), total: total})
+          {:cont, %{progress | assessed: assessed}}
+
+        {:error, {:service_error, failure}} ->
+          warn_service_error(run, %{phrase: phrase, failure: failure})
+
+          {:cont, %{progress | rejected: [rejected(run, %{phrase: phrase, failure: failure}) | progress.rejected]}}
 
         stopped_or_error ->
           {:halt, stopped_or_error}
       end
     end)
-    |> case do
-      {:ok, assessed} -> {:ok, outcome(assessed, total)}
-      stopped_or_error -> stopped_or_error
-    end
+    |> outcome(%{run: run, total: total})
   end
 
-  defp outcome(assessed, total) do
-    checked = length(assessed)
-    %{result: Competition.checked_line(checked, total), output: output(assessed, total)}
+  defp outcome(%{assessed: [], rejected: [%{"message" => message} | _earlier]}, _context), do: {:error, message}
+
+  defp outcome(%{assessed: assessed, rejected: rejected}, %{run: run, total: total}) do
+    rejected = Enum.reverse(rejected)
+    kept = total - length(rejected)
+
+    Phrases.reject_kept(run, %{keyword_ids: Enum.map(rejected, & &1["phrase_id"]), reason: @unreadable_first_page_reason})
+
+    {:ok,
+     %{
+       result: Competition.checked_line(length(assessed), kept, length(rejected)),
+       output: output(%{assessed: assessed, rejected: rejected, total: kept})
+     }}
+  end
+
+  defp outcome(stopped_or_error, _context), do: stopped_or_error
+
+  defp rejected(run, %{phrase: phrase, failure: %{status_code: status_code, message: message}}) do
+    %{
+      "phrase_id" => phrase.id,
+      "location_code" => Run.first_page_location_code(run),
+      "status_code" => status_code,
+      "message" => message
+    }
   end
 
   defp assess(_run, %{assessment: %SerpAssessment{} = assessment}), do: {:ok, assessment}
@@ -126,31 +164,36 @@ defmodule Dirmoon.Competition.Check do
     if Research.running?(run), do: :ok, else: :stopped
   end
 
+  defp warn_service_error(run, %{phrase: phrase, failure: failure}) do
+    Logger.warning(
+      "Step 5 couldn't read Google's first page for run #{run.id}, phrase #{phrase.id}, " <>
+        "location #{Run.first_page_location_code(run)}: status #{failure.status_code}, #{failure.message}; " <>
+        "the search is left out"
+    )
+  end
+
   defp snapshot(run, %Phrase{} = phrase) do
     top10_request = top10_request(run, phrase)
 
     if Ledger.recorded?(run, top10_request) do
       buy_snapshot(run, %{phrase: phrase, top10_request: top10_request})
     else
-      case Competition.fresh_snapshot(phrase.id, serp_location_code(run)) do
+      case Competition.fresh_snapshot(phrase.id, Run.first_page_location_code(run)) do
         nil -> buy_snapshot(run, %{phrase: phrase, top10_request: top10_request})
         snapshot -> {:ok, %{snapshot: snapshot, reused?: true}}
       end
     end
   end
 
-  # A business in one city competes on the first page its customers see there,
-  # so a run with a city asks Google as someone in that city.
-  defp serp_location_code(%Run{city_location_code: city_location_code}) when is_integer(city_location_code),
-    do: city_location_code
-
-  defp serp_location_code(%Run{location_code: location_code}), do: location_code
-
   defp top10_request(run, phrase) do
     %{
       service: "dataforseo",
       operation: "serp_top10",
-      request: %{phrase: phrase.phrase, location_code: serp_location_code(run), language_code: run.language_code}
+      request: %{
+        phrase: phrase.phrase,
+        location_code: Run.first_page_location_code(run),
+        language_code: run.language_code
+      }
     }
   end
 
@@ -162,7 +205,7 @@ defmodule Dirmoon.Competition.Check do
       snapshot =
         Competition.store_snapshot(%{
           keyword_id: phrase.id,
-          location_code: serp_location_code(run),
+          location_code: Run.first_page_location_code(run),
           language_code: run.language_code,
           fetched_at: fetched_at,
           results: results,
@@ -271,7 +314,7 @@ defmodule Dirmoon.Competition.Check do
     })
   end
 
-  defp output(assessments, total) do
+  defp output(%{assessed: assessments, rejected: rejected, total: total}) do
     verdict_counts = Enum.frequencies_by(assessments, & &1.verdict)
 
     %{
@@ -280,7 +323,9 @@ defmodule Dirmoon.Competition.Check do
       "reused_snapshots" => Enum.count(assessments, & &1.reused_snapshot),
       "weak" => Map.get(verdict_counts, :weak, 0),
       "medium" => Map.get(verdict_counts, :medium, 0),
-      "strong" => Map.get(verdict_counts, :strong, 0)
+      "strong" => Map.get(verdict_counts, :strong, 0),
+      "rejected" => length(rejected),
+      "rejected_phrases" => rejected
     }
   end
 

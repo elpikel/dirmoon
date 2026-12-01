@@ -16,6 +16,9 @@ defmodule Dirmoon.Workers.FilterAndGroup do
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 4, &make_niches_then_enqueue_matching/1)
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
+
   defp make_niches_then_enqueue_matching(run) do
     outcome = Grouping.group(run)
     if match?({:ok, _grouped}, outcome), do: SiteScans.enqueue_matching(run)

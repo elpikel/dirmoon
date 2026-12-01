@@ -277,6 +277,37 @@ defmodule Dirmoon.Workers.ExpandPhrasesTest do
     assert %RunStep{status: :failed, error: "Google has no real searches for these starting ideas"} = step(run, 2)
   end
 
+  test "a whole-world run asks for phrase ideas without a location and keeps their worldwide metrics" do
+    run =
+      insert(:whole_world_run,
+        steps: build_run_steps(%{1 => :done}, %{1 => %{"seeds" => seed_list(2), "questions" => []}})
+      )
+
+    text = unique_phrase_text("kayak rental")
+
+    expect(Dirmoon.DataForSEOMock, :phrase_ideas, 1, fn request ->
+      assert request == %{seeds: seed_list(2), language_code: "en"}
+      ideas([row(text, 900)])
+    end)
+
+    assert :ok = perform_job(ExpandPhrases, %{run_id: run.id})
+
+    phrase = Repo.get_by!(Phrase, phrase: text, language_code: "en")
+    world_location_code = Dirmoon.Markets.world_location_code()
+
+    assert %Metrics{location_code: ^world_location_code, search_volume: 900} =
+             Repo.get_by!(Metrics, keyword_id: phrase.id)
+
+    assert [%{"seeds" => _seeds} = stored_request] =
+             stored_json(%{table: "api_requests", column: "request", where: "run_id = $1", value: run.id})
+
+    refute Map.has_key?(stored_request, "location_code")
+  end
+
+  test "a Step 2 job is stopped after 10 minutes, its one keyword request per 20 Seeds well within" do
+    assert ExpandPhrases.timeout(%Oban.Job{}) == to_timeout(minute: 10)
+  end
+
   defp run_with_seeds(seeds) do
     insert(:run, steps: build_run_steps(%{1 => :done}, %{1 => %{"seeds" => seeds, "questions" => []}}))
   end

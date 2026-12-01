@@ -13,11 +13,12 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverage do
   stored one (`"not_in_demo_data"`, `"not_configured"`, `"failed"`). Once
   done:
 
-    * `:niches_without_page`: Niches Worth Going After (not rejected) that
-      no readable page is matched to (problem; figures `niches`, each
-      `%{id:, name:, volume:}`, and `niche_count`)
+    * `:niches_without_page`: Niches Worth Going After (a Go or Harder
+      Recommendation, not rejected) that no readable page is matched to
+      (problem; figures `niches`, each
+      `%{id:, name:, demand:}`, and `niche_count`)
     * `:niches_with_page`: those that have one (good; figures `niches`, each
-      `%{id:, name:, volume:, pages:}`, and `niche_count`)
+      `%{id:, name:, demand:, pages:}`, and `niche_count`)
     * `:several_pages_for_one_niche`: Niches two or more pages are matched
       to (warning; figures `niches`, each `%{id:, name:, pages:}`), else
       good when any page is matched
@@ -38,7 +39,6 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverage do
   """
 
   alias Dirmoon.Niches.Niche
-  alias Dirmoon.Niches.Scoring
   alias Dirmoon.SiteScans.Finding
   alias Dirmoon.SiteScans.Findings.SitePages
 
@@ -82,7 +82,7 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverage do
   defp worth_going_after(summaries, pages_by_niche) do
     {with_page, without_page} =
       summaries
-      |> Enum.filter(&(Niche.choosable?(&1.niche) and Scoring.worth?(&1.niche.score)))
+      |> Enum.filter(&worth_going_after?/1)
       |> Enum.split_with(&Map.has_key?(pages_by_niche, &1.niche.id))
 
     [
@@ -90,6 +90,9 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverage do
       niches_with_page(with_page, pages_by_niche)
     ]
   end
+
+  defp worth_going_after?(%{niche: niche, recommendation: recommendation}),
+    do: Niche.choosable?(niche) and recommendation != :skip
 
   defp niches_without_page([]), do: []
 
@@ -113,7 +116,7 @@ defmodule Dirmoon.SiteScans.Findings.NicheCoverage do
     })
   end
 
-  defp niche_figures(%{niche: niche, volume: volume}), do: %{id: niche.id, name: niche.name, volume: volume}
+  defp niche_figures(%{niche: niche, demand: demand}), do: %{id: niche.id, name: niche.name, demand: demand}
 
   defp several_pages_for_one_niche(_summaries, pages_by_niche) when map_size(pages_by_niche) == 0, do: []
 

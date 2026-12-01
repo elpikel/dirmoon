@@ -10,4 +10,7 @@ defmodule Dirmoon.Workers.CheckCompetition do
 
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 5, &Check.check/1)
+
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 30)
 end

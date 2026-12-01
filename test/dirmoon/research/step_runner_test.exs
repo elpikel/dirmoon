@@ -137,7 +137,8 @@ defmodule Dirmoon.Research.StepRunnerTest do
   end
 
   test "a text reason reads as itself" do
-    assert StepRunner.readable_reason("The model returned an invalid brief") == "The model returned an invalid brief"
+    assert StepRunner.readable_reason("The model returned an invalid page plan") ==
+             "The model returned an invalid page plan"
   end
 
   test "an exception reads as an unexpected error with its message" do

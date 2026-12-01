@@ -269,7 +269,7 @@ defmodule Dirmoon.SiteScansTest do
     refute_enqueued(worker: ScanSite)
   end
 
-  test "running again a scan stale in scanning enqueues its job past the job a restart left executing, and tells subscribers" do
+  test "running again a scan stale in scanning cancels the job a restart left executing, enqueues a new one and tells subscribers" do
     site_scan = insert(:site_scan, status: :scanning, updated_at: minutes_ago(16))
     run_id = site_scan.run_id
     lost_job = %{site_scan_id: site_scan.id} |> ScanSite.new() |> Oban.insert!()
@@ -279,6 +279,7 @@ defmodule Dirmoon.SiteScansTest do
     assert {:ok, %SiteScan{status: :scanning} = restarted} =
              SiteScans.retry(scope_for(site_scan.run.account), site_scan.run_id)
 
+    assert Repo.reload!(lost_job).state == "cancelled"
     assert_enqueued(worker: ScanSite, args: %{site_scan_id: site_scan.id}, state: "available")
     assert_received {:site_scan_updated, ^run_id}
     refute SiteScans.stale?(restarted)
@@ -315,7 +316,7 @@ defmodule Dirmoon.SiteScansTest do
         facts: %{"https" => false, "matching" => %{"done" => true, "pages" => 1, "matched" => 1}}
       )
 
-    niche = insert(:niche, run: site_scan.run, score: Decimal.new("6"))
+    niche = worth_going_after_niche(site_scan.run)
     home = insert(:scanned_page, site_scan: site_scan, cluster_id: niche.id, facts: %{"word_count" => 300})
 
     insert(:run_phrase,
@@ -419,7 +420,7 @@ defmodule Dirmoon.SiteScansTest do
 
   test "a page matched to a Niche whose canonical names another address is not given, as the Findings leave it out" do
     site_scan = insert(:site_scan, status: :done, facts: %{"matching" => %{"done" => true, "pages" => 2, "matched" => 2}})
-    niche = insert(:niche, run: site_scan.run, score: Decimal.new("6"))
+    niche = worth_going_after_niche(site_scan.run)
     own = insert(:scanned_page, site_scan: site_scan, cluster_id: niche.id, position: 1, facts: %{"word_count" => 9})
 
     insert(:scanned_page,
@@ -464,6 +465,15 @@ defmodule Dirmoon.SiteScansTest do
     assert log =~ "was not enqueued"
     refute_enqueued(worker: Dirmoon.Workers.MatchSitePages)
   end
+
+  defp worth_going_after_niche(run) do
+    niche = insert(:niche, run: run)
+    metrics = insert(:metrics, location_code: run.location_code, search_volume: skip_below())
+    insert(:run_phrase, run: run, phrase: metrics.phrase, niche: niche)
+    niche
+  end
+
+  defp skip_below, do: :dirmoon |> Application.fetch_env!(Dirmoon.Niches) |> Keyword.fetch!(:skip_below)
 
   defp minutes_ago(minutes), do: DateTime.shift(DateTime.utc_now(:second), minute: -minutes)
 

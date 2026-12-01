@@ -25,17 +25,14 @@ defmodule Dirmoon.Research.StatusLine do
     {:running, :filter_and_group} =>
       "I'm leaving out searches that aren't about the business and sorting the rest into topics.",
     {:running, :competition} =>
-      "I'm checking who is on Google's first page for the searches people type most. After step 7 you choose a topic.",
+      "I'm checking who is on Google's first page for the searches people type most. When I'm done, you'll see the answer and which topic is your best chance.",
     {:running, :current_positions} => "I'm checking which searches the site already shows up for on Google.",
-    {:running, :scoring} =>
-      "I'm rating the topics out of 10: how often people search, the ad click price and how easy Google's first page is.",
-    {:running, :brief} => "I'm writing the brief for the chosen topic.",
+    {:running, :recommendations} => "I'm sorting the topics into ones to go for, harder ones and ones to skip.",
     :competition_progress =>
       "I'm checking who is on Google's first page for the searches people type most (%{checked} of %{total}). " <>
-        "After step 7 you choose a topic.",
+        "When I'm done, you'll see the answer and which topic is your best chance.",
     :running => "I'm working on the research.",
-    :awaiting_choice =>
-      "The topics are rated. Choose one and I'll write a brief for it: the plan and the text for one page.",
+    :awaiting_choice => "The answer is ready. Open the results.",
     :stopped => "I stopped the research at step %{step}. You can resume it.",
     :stopped_after_last_step => "I stopped the research. You can resume it.",
     :failed => "Step %{step} failed: %{reason}.",
@@ -55,13 +52,16 @@ defmodule Dirmoon.Research.StatusLine do
   end
 
   @doc """
-  The Step the run is at: one at work or queued, else a failed one, else the
-  first of Steps 1–7 that isn't done or skipped; `nil` when there is none.
+  The shown Step (`Dirmoon.Research.Steps.shown/0`) the run is at: one at
+  work or queued, else a failed one, else the first that isn't done or
+  skipped; `nil` when there is none. A stored Step 8 is never the current one.
   """
   def current_step(%Run{steps: steps}) when is_list(steps) do
-    Enum.find(steps, &RunStep.in_progress?/1) ||
-      Enum.find(steps, &(&1.status == :failed)) ||
-      Enum.find(steps, &(Steps.auto_chained?(&1.number) and not RunStep.finished?(&1)))
+    shown = Enum.filter(steps, &Steps.shown?(&1.number))
+
+    Enum.find(shown, &RunStep.in_progress?/1) ||
+      Enum.find(shown, &(&1.status == :failed)) ||
+      Enum.find(shown, &(not RunStep.finished?(&1)))
   end
 
   defp sentence_key(%Run{status: :running}, %RunStep{number: @competition_step}, %{

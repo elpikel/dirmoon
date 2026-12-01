@@ -6,8 +6,8 @@ defmodule Dirmoon.Research.NewRunStatusLine do
   run's sentence and `Dirmoon.Research.RunsStatusLine` for the runs list.
   """
 
-  @new_idea_sentence "Describe the business and I'll find what people really type into Google and how many times a month they type it."
-  @existing_site_sentence "Describe the business and give its domain. I'll also check which searches the site already shows up for."
+  @new_idea_sentence "I'll research your business idea, so you can decide with confidence."
+  @existing_site_sentence "Give the site's domain and I'll also check which searches it already shows up for."
 
   @doc """
   The sentence for the chosen Mode (`nil` reads as a New Idea).

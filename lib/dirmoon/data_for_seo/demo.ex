@@ -4,7 +4,8 @@ defmodule Dirmoon.DataForSEO.Demo do
   from the request, at no cost. Used in dev while no credentials are set.
 
   Volumes, CPC and trends come from `:erlang.phash2/2` of the phrase and
-  location, so the same phrase always gets the same numbers. Any city
+  location (worldwide for a request without one), so the same phrase always
+  gets the same numbers. Any city
   resolves to one demo location whose volumes are a tenth of the country's.
   SERP results sit on `.example` domains. A domain's ranked phrases, its
   indexed page count, a business's Google Business Profile and the sites
@@ -53,21 +54,21 @@ defmodule Dirmoon.DataForSEO.Demo do
   )
 
   @impl DataForSEO
-  def phrase_ideas(%{seeds: seeds, location_code: location_code}) do
+  def phrase_ideas(%{seeds: seeds} = request) do
     with :ok <- DataForSEO.ensure_within_limit(seeds, DataForSEO.max_seeds()) do
       seeds
       |> Enum.flat_map(&[&1 | Enum.map(1..@ideas_per_seed, fn number -> "#{&1} demo #{number}" end)])
       |> Enum.uniq()
-      |> Enum.map(&phrase_row(&1, location_code))
+      |> Enum.map(&phrase_row(&1, location(request)))
       |> answer()
     end
   end
 
   @impl DataForSEO
-  def search_volumes(%{phrases: phrases, location_code: location_code}) do
+  def search_volumes(%{phrases: phrases} = request) do
     with :ok <- DataForSEO.ensure_within_limit(phrases, DataForSEO.max_phrases()) do
       phrases
-      |> Enum.map(&phrase_row(&1, location_code))
+      |> Enum.map(&phrase_row(&1, location(request)))
       |> answer()
     end
   end
@@ -113,6 +114,9 @@ defmodule Dirmoon.DataForSEO.Demo do
 
   @impl DataForSEO
   def languages, do: {:ok, @languages}
+
+  defp location(%{location_code: location_code}), do: location_code
+  defp location(_worldwide_request), do: :worldwide
 
   defp answer(rows), do: {:ok, %{rows: rows, raw: @raw, cost: Decimal.new(0)}}
 

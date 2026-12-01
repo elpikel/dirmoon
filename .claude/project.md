@@ -6,7 +6,7 @@ The kit's commands, agents and skills are generic Elixir/Phoenix. Everything spe
 
 | Setting | Value |
 |---|---|
-| Name | dirmoon: turns a business description into scored search niches, then writes a brief (the plan and text of one page) for the chosen niche |
+| Name | dirmoon: turns a business description into search niches, each recommended to go for, harder or to skip (a business validator; the Brief code is kept but can't be started from the app since 2026-12-01) |
 | Stage | ongoing |
 | OTP app | `:dirmoon` |
 | Context root | `lib/dirmoon/` (`Dirmoon.*`) |
@@ -39,7 +39,7 @@ Detected from `mix.exs` and `test/`. A tool marked "none" is never run or requir
 |---|---|
 | Formatter | `mix format` with Styler (and `Phoenix.LiveView.HTMLFormatter`) |
 | Linter | `mix credo --strict`, with ex_slop checks |
-| Background jobs | Oban, workers in `lib/dirmoon/workers/`, queues `pipeline` (Steps, Price Checks), `site_scan` (`ScanSite`, `MatchSitePages`) and `mail` (`SendWelcomeEmail`, the Welcome Emails), `testing: :manual` in test |
+| Background jobs | Oban, workers in `lib/dirmoon/workers/`, queues `pipeline` (Steps, Price Checks), `site_scan` (`ScanSite`, `MatchSitePages`), `mail` (`SendWelcomeEmail`, the Welcome Emails) and `maintenance` (`FailOrphanedWork`, every minute: fails work no job will finish), `testing: :manual` in test |
 | Test data | ExMachina factory `Dirmoon.Factory` in `test/support/factory.ex`, `insert(:factory)` |
 | External API mocks | Mox: mocks defined in `test/test_helper.exs` (added with each client): `LLMMock`, `DataForSEOMock`, `PageSpeedMock`, `WebPageMock`, `StripeMock`; each real adapter is tested against `Req.Test` |
 | API spec | none |
@@ -77,7 +77,7 @@ Detected from `mix.exs` and `test/`. A tool marked "none" is never run or requir
 - API keys (OpenAI, DataForSEO, the PageSpeed key) come from runtime config, and never reach a template, a log line or a stored raw response. The PageSpeed key travels only in the request address; the stored PageSpeed answer and its error messages have it cut out.
 - Every address the app reads goes through the web page seam (`Dirmoon.WebPage`), whose HTTP adapter passes it and every redirect through `PublicUrl.check/1` (http(s) only, no `localhost` or loopback/private/link-local/shared/unspecified IP literal, at most 2,048 bytes). No code reads an address from a page, a sitemap, robots.txt or a User any other way.
 - Text from the web (page text, titles, headings, addresses) goes into an LLM prompt only as JSON data, cut short, with the instruction to ignore anything in it that asks for something. The LLM's page matches may pair only the run's own Scanned Pages with the run's own Niches that were sent: any other page index or Niche id in the answer is dropped.
-- The "Read my site" draft's ledger entry is built by the server and kept in the LiveView's state for the domain it was made for; it is never taken from form params.
+- The `ledger_entries:` option of `Research.start_run/3` (the "Read my site" draft's ledger entry) is only ever filled by server code, never from form params; it currently has no caller.
 - The Stripe secret key and webhook signing secret come from runtime config and are never logged, never in an error tuple, a flash or a stored response; the key travels only in the `Authorization` header. Payment routes (`/app/billing`, its checkout and portal posts) need a signed-in User and act on the Scope's Account; a Stripe error reaches the User only as a plain message. `POST /webhooks/stripe` is unauthenticated: an event is acted on only after its `Stripe-Signature` is verified over the raw body, and it is decoded from those signed bytes, never from params. A payment counts only through a verified webhook event, never through a return address (`?paid=1` grants nothing). Unpaid Access is set only from the server console, never from a route.
 - The Welcome Emails' stop link (`/emails/stop/:token`) is unauthenticated: its signed token (`DirmoonWeb.WelcomeEmailToken`) is the only proof and the only input read. `GET` changes nothing. The `POST` has no CSRF check on purpose (mail programs post to it directly) and does only one thing: stop that User's Welcome Emails. A bad token and a token for a User who no longer exists get the same 404 page, and no stop page names an email address.
 - The Welcome Emails checkbox on the sign-up forms is never ticked up front; only a ticked box (`user[welcome_emails]` = `"true"`) records an Agreement.

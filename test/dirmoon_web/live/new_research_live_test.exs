@@ -2,43 +2,55 @@ defmodule DirmoonWeb.NewResearchLiveTest do
   use DirmoonWeb.ConnCase, async: true
   use Oban.Testing, repo: Dirmoon.Repo
 
-  import Mox
   import Phoenix.LiveViewTest
 
   alias Dirmoon.Accounts.Membership
+  alias Dirmoon.Markets
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.ApiRequest
   alias Dirmoon.Research.Run
+  alias Dirmoon.SiteScans.SiteScan
   alias Dirmoon.Workers.GenerateSeeds
 
-  test "a signed-in user sees the form with its chips, examples and estimated cost, and the Account's recent runs",
+  test "a signed-in user sees the form with its chips and examples, and the Account's recent runs",
        %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    assert has_element?(view, "#app-main #new-research h1#new-research-heading", "Describe the business.")
+    assert has_element?(view, "#app-main #new-research h1#new-research-heading.sr-only", "New research")
+    refute has_element?(view, "#app-main h1:not(.sr-only)")
+    refute has_element?(view, "#app-main", "Describe the business.")
+    refute has_element?(view, "#app-main", "Does anyone search for your idea?")
     assert has_element?(view, "#research-form #research-description")
     assert has_element?(view, "#research-form label[for=research-description]", "Your business or idea")
-    assert has_element?(view, "#research-mode option[value=new_idea]", "New idea")
-    assert has_element?(view, "#research-mode option[value=existing_site]", "Existing site")
-    assert has_element?(view, "#research-country option[value='#{market.country.country_code}']", market.country.name)
-    assert has_element?(view, "#research-language option[value='#{market.language.language_code}']", market.language.name)
-    assert has_element?(view, "#research-city[placeholder='City (optional)']")
-    assert has_element?(view, "#show-domain", "+ Domain")
-    assert has_element?(view, "#show-services", "+ Services")
+
+    assert has_element?(
+             view,
+             "#research-country-listbox [role=option][data-value='#{market.country.country_code}']",
+             market.country.name
+           )
+
+    assert has_element?(
+             view,
+             "#research-language-listbox [role=option][data-value='#{market.language.language_code}']",
+             market.language.name
+           )
+
+    assert has_element?(view, "#research-city[placeholder='Any city']")
     assert has_element?(view, "#start-research[type=submit][data-variant=lime]", "Start research")
     assert has_element?(view, "#example-prompt-1")
     assert has_element?(view, "#example-prompt-2")
     assert has_element?(view, "#example-prompt-3")
-    assert has_element?(view, "#estimated-cost", "Estimated API cost: about $")
     assert has_element?(view, "#recent-runs-column #recent-runs")
     assert has_element?(view, "#app-context", "/ new research")
   end
 
-  test "the country and language choices list the stored countries and languages by name", %{conn: conn} do
+  test "the country choices start with the whole world, then list the stored countries and languages by name", %{
+    conn: conn
+  } do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     zambia = insert(:market_country, name: "Zambia")
     albania = insert(:market_country, name: "Albania")
@@ -49,14 +61,16 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     document = view |> render() |> LazyHTML.from_fragment()
 
-    assert document |> LazyHTML.query("#research-country option") |> LazyHTML.attribute("value") ==
-             [albania.country_code, zambia.country_code]
+    assert document |> LazyHTML.query("#research-country-listbox [role=option]") |> LazyHTML.attribute("data-value") ==
+             ["", albania.country_code, zambia.country_code]
 
-    assert document |> LazyHTML.query("#research-language option") |> LazyHTML.attribute("value") ==
+    assert has_element?(view, "#research-country-option-0", "Whole world")
+
+    assert document |> LazyHTML.query("#research-language-listbox [role=option]") |> LazyHTML.attribute("data-value") ==
              [arabic.language_code, swahili.language_code]
 
     assert has_element?(view, "label[for=research-country]", "Country")
-    assert has_element?(view, "label[for=research-language]", "Language")
+    assert has_element?(view, "label[for=research-language]", "Language people search in")
   end
 
   test "a first run starts in the United States, in English", %{conn: conn} do
@@ -68,8 +82,12 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    assert has_element?(view, "#research-country option[value=US][selected]", "United States")
-    assert has_element?(view, "#research-language option[value=en][selected]", "English")
+    assert has_element?(view, "#research-country-value[name='run[country_code]'][value=US]")
+    assert has_element?(view, "#research-country[value='United States']")
+    assert has_element?(view, "#research-country-listbox [role=option][data-value=US][aria-selected=true]")
+    assert has_element?(view, "#research-language-value[name='run[language_code]'][value=en]")
+    assert has_element?(view, "#research-language[value=English]")
+    assert has_element?(view, "#research-language-listbox [role=option][data-value=en][aria-selected=true]")
   end
 
   test "the market of the Account's latest run is chosen to start with", %{conn: conn} do
@@ -93,8 +111,155 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    assert has_element?(view, "#research-country option[value='#{latest.country.country_code}'][selected]")
-    assert has_element?(view, "#research-language option[value='#{latest.language.language_code}'][selected]")
+    assert has_element?(view, "#research-country-value[value='#{latest.country.country_code}']")
+    assert has_element?(view, "#research-country[value='#{latest.country.name}']")
+    assert has_element?(view, "#research-language-value[value='#{latest.language.language_code}']")
+    assert has_element?(view, "#research-language[value='#{latest.language.name}']")
+  end
+
+  test "a latest run's country or language no longer in the stored lists shows as its code", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+    insert(:run, account: scope.account, country_code: "T-gone", language_code: "x-gone")
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    assert has_element?(view, "#research-country-value[value=T-gone]")
+    assert has_element?(view, "#research-country[value=T-gone]")
+    refute has_element?(view, "#research-country-listbox [aria-selected=true]")
+    assert has_element?(view, "#research-language[value=x-gone]")
+  end
+
+  test "a latest run for the whole world makes the whole world the starting choice, with its hint and no city", %{
+    conn: conn
+  } do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    insert(:market_country, country_code: Markets.first_page_country_code(), name: "United States")
+    language = insert(:market_language)
+    insert(:whole_world_run, account: scope.account, language_code: language.language_code)
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    assert has_element?(view, "#research-country-value[value='']")
+    assert has_element?(view, "#research-country[value='Whole world']")
+    assert has_element?(view, "#research-country-listbox [role=option][data-value=''][aria-selected=true]")
+    assert has_element?(view, "#research-language-value[value='#{language.language_code}']")
+    assert has_element?(view, "#research-world-hint")
+    refute has_element?(view, "#research-city")
+  end
+
+  test "choosing the whole world says searches are counted worldwide and from where Google's first page is read", %{
+    conn: conn
+  } do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    insert(:market_country, country_code: Markets.first_page_country_code(), name: "United States")
+    insert(:market_language, language_code: "en", name: "English")
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    refute has_element?(view, "#research-world-hint")
+    assert has_element?(view, "#research-city")
+
+    view |> element("#research-form") |> render_change(%{"run" => %{"country_code" => ""}})
+
+    assert view |> element("#research-world-hint") |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() =~
+             "Whole world. I'll count searches worldwide. Google shows different results in each country, " <>
+               "so I'll look at who is on its first page as seen from the United States."
+
+    refute has_element?(view, "#research-city")
+
+    view |> element("#research-form") |> render_change(%{"run" => %{"country_code" => "US"}})
+
+    refute has_element?(view, "#research-world-hint")
+    assert has_element?(view, "#research-city")
+  end
+
+  test "with the whole world chosen, a city typed or crafted is dropped and the research starts worldwide", %{
+    conn: conn
+  } do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    first_page_country = insert(:market_country, country_code: Markets.first_page_country_code())
+    language = insert(:market_language)
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    result =
+      view
+      |> element("#research-form")
+      |> render_submit(%{
+        "run" => %{
+          "description" => "Kayak rental by the lake, guided river trips",
+          "country_code" => "",
+          "language_code" => language.language_code,
+          "city" => "Olsztyn"
+        }
+      })
+
+    assert {:error, {:live_redirect, %{to: "/app/runs/" <> run_id}}} = result
+
+    run = Repo.get!(Run, run_id)
+    assert run.account_id == scope.account.id
+    assert %Run{country_code: nil, country_name: nil, location_code: nil, city: nil} = run
+    assert run.first_page_country_code == first_page_country.country_code
+    assert run.language_code == language.language_code
+  end
+
+  test "with the first-page country missing from the stored list, the whole world names its code and starts no run",
+       %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_submit(%{"run" => new_idea_params(market, %{"country_code" => ""})})
+
+    assert has_element?(view, "#research-world-hint", "as seen from #{Markets.first_page_country_code()}.")
+    assert has_element?(view, "#research-country-picker[data-invalid]", "can't be the whole world now")
+    assert Repo.aggregate(Run, :count) == 0
+  end
+
+  test "the country and language pickers are comboboxes over a list of options, closed to start with", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    for id <- ~w(research-country research-language) do
+      assert has_element?(
+               view,
+               "##{id}-picker ##{id}[type=text][role=combobox][aria-expanded=false][aria-controls=#{id}-listbox]"
+             )
+
+      refute has_element?(view, "##{id}[name]")
+      assert has_element?(view, "##{id}-picker [data-part=popup][hidden] ul##{id}-listbox[role=listbox]")
+      assert has_element?(view, "##{id}-picker [phx-update=ignore] ##{id}")
+    end
+  end
+
+  test "choosing a country and a language in the pickers changes the form's Market and starts the research there",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+    chosen = %{country: insert(:market_country), language: insert(:market_language)}
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_change(%{
+      "_target" => ["run", "country_code"],
+      "run" => %{"country_code" => chosen.country.country_code, "language_code" => chosen.language.language_code}
+    })
+
+    assert has_element?(view, "#research-country-value[value='#{chosen.country.country_code}']")
+    assert has_element?(view, "#research-language-value[value='#{chosen.language.language_code}']")
+
+    {:error, {:live_redirect, _redirect}} =
+      view
+      |> form("#research-form", %{"run" => %{"description" => "Hotel dla psów w Gdańsku."}})
+      |> render_submit()
+
+    assert [%Run{country_code: country_code, language_code: language_code}] = Research.list_runs(scope)
+    assert country_code == chosen.country.country_code
+    assert language_code == chosen.language.language_code
   end
 
   test "with no stored countries and DataForSEO not configured, I say so and can't start a run", %{conn: conn} do
@@ -131,13 +296,20 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     |> render_submit(%{
       "run" => %{
         "description" => "Szkoła pływania dla dorosłych",
-        "mode" => "new_idea",
         "country_code" => "T-unknown",
         "language_code" => "x-unknown"
       }
     })
 
-    assert has_element?(view, "#research-form", "is not available")
+    assert has_element?(view, "#research-country-picker[data-invalid]", "is not available")
+    assert has_element?(view, "#research-language-picker[data-invalid]", "is not available")
+
+    assert has_element?(
+             view,
+             "#research-country-picker[data-error-id=research-country-error] #research-country-error",
+             "is not available"
+           )
+
     assert Research.list_runs(scope) == []
     refute_enqueued(worker: GenerateSeeds)
   end
@@ -152,19 +324,90 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     refute has_element?(view, "#research-prompt-box.shadow-prompt")
     refute has_element?(view, "#research-prompt-box.bg-white")
     assert has_element?(view, "#research-description.text-on-app.bg-transparent")
-    assert has_element?(view, "#research-mode.bg-app-selected")
-    assert has_element?(view, "#show-domain.border-dashed.border-app-line-strong")
     assert has_element?(view, "#start-research.bg-accent")
   end
 
-  test "the optional domain field sits on the app's grays", %{conn: conn} do
+  test "each field of the row has a visible label above it that names its control", %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
-    view |> element("#show-domain") |> render_click()
 
-    assert has_element?(view, "#research-domain.bg-app-field.text-on-app")
+    assert has_element?(view, "#research-country-picker > label[for=research-country]:not(.sr-only)", "Country")
+    assert has_element?(view, "#research-city-field > label[for=research-city]:not(.sr-only)", "City (optional)")
+
+    assert has_element?(
+             view,
+             "#research-language-picker > label[for=research-language]:not(.sr-only)",
+             "Language people search in"
+           )
+
+    refute has_element?(view, "#research-fields label.sr-only")
+  end
+
+  test "the country, city and language fields sit in one grid, in that order", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    assert has_element?(view, "#research-form #research-fields.grid")
+
+    assert view
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#research-fields > *")
+           |> LazyHTML.attribute("id") ==
+             ["research-country-picker", "research-city-field", "research-language-picker"]
+  end
+
+  test "the fields are white, outlined and as round as the buttons, not gray pills", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    for id <- ~w(research-country research-city research-language) do
+      assert has_element?(view, "##{id}.bg-app-field.border-app-line.rounded-control.min-h-target-min")
+      refute has_element?(view, "##{id}.bg-app-selected")
+      refute has_element?(view, "##{id}.rounded-pill")
+    end
+  end
+
+  test "with the whole world chosen the city field is left out and the hint sits under the fields, before the start button",
+       %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view |> element("#research-form") |> render_change(%{"run" => %{"country_code" => ""}})
+
+    document = view |> render() |> LazyHTML.from_fragment()
+
+    assert document |> LazyHTML.query("#research-fields > *") |> LazyHTML.attribute("id") ==
+             ["research-country-picker", "research-language-picker"]
+
+    assert document
+           |> LazyHTML.query(
+             "#research-form #research-fields, #research-form #research-world-hint, #research-form #research-actions"
+           )
+           |> LazyHTML.attribute("id") == ["research-fields", "research-world-hint", "research-actions"]
+  end
+
+  test "the start button has its own line after the fields", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    assert has_element?(view, "#research-form #research-actions #start-research")
+    refute has_element?(view, "#research-fields #start-research")
+
+    assert view
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#research-form #research-fields, #research-form #research-actions")
+           |> LazyHTML.attribute("id") == ["research-fields", "research-actions"]
   end
 
   test "the screen has no marketing: no hero, no pitch and no how it works", %{conn: conn} do
@@ -231,18 +474,27 @@ defmodule DirmoonWeb.NewResearchLiveTest do
   test "a recent run links to its screen, or to its results once they are ready", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
-    scored_steps = Map.new(1..7, &{&1, :done})
+    steps_through_recommendations = Map.new(1..7, &{&1, :done})
     running = insert(:run, account: scope.account, status: :running, steps: build_run_steps(%{1 => :running}))
-    scored = insert(:run, account: scope.account, status: :awaiting_choice, steps: build_run_steps(scored_steps))
+
+    awaiting_choice =
+      insert(:run,
+        account: scope.account,
+        status: :awaiting_choice,
+        steps: build_run_steps(steps_through_recommendations)
+      )
+
     failed = insert(:run, account: scope.account, status: :failed, steps: build_run_steps(%{1 => :failed}))
-    stopped = insert(:run, account: scope.account, status: :stopped, steps: build_run_steps(scored_steps))
+
+    stopped =
+      insert(:run, account: scope.account, status: :stopped, steps: build_run_steps(steps_through_recommendations))
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     assert has_element?(view, "#recent-run-#{running.id} a[href='/app/runs/#{running.id}']")
     assert has_element?(view, "#recent-run-#{running.id}-status", "In progress")
-    assert has_element?(view, "#recent-run-#{scored.id} a[href='/app/runs/#{scored.id}/results']")
-    assert has_element?(view, "#recent-run-#{scored.id}-status", "Awaiting choice")
+    assert has_element?(view, "#recent-run-#{awaiting_choice.id} a[href='/app/runs/#{awaiting_choice.id}/results']")
+    assert has_element?(view, "#recent-run-#{awaiting_choice.id}-status", "Done")
     assert has_element?(view, "#recent-run-#{failed.id} a[href='/app/runs/#{failed.id}']")
     assert has_element?(view, "#recent-run-#{failed.id}-status", "Failed")
     assert has_element?(view, "#recent-run-#{stopped.id} a[href='/app/runs/#{stopped.id}/results']")
@@ -274,22 +526,11 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert has_element?(
              view,
              "#app-status #new-research-status-line",
-             "Describe the business and I'll find what people really type into Google and how many times a month they type it."
+             "I'll research your business idea, so you can decide with confidence."
            )
-  end
 
-  test "the status row for an existing site promises current positions", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(
-             view,
-             "#new-research-status-line",
-             "Describe the business and give its domain. I'll also check which searches the site already shows up for."
-           )
+    refute has_element?(view, "#app-status #new-research-status-line", "Describe the business")
+    refute has_element?(view, "#app-status #new-research-status-line", "what people really type into Google")
   end
 
   test "every input on the form has a label", %{conn: conn} do
@@ -297,43 +538,44 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    view |> element("#show-domain") |> render_click()
-    view |> element("#show-services") |> render_click()
-
-    for id <-
-          ~w(research-description research-mode research-country research-language research-city research-domain research-service-1) do
+    for id <- ~w(research-description research-country research-language research-city) do
       assert has_element?(view, "label[for=#{id}]")
     end
   end
 
-  test "the estimated cost for a run without a city is shown in dollars with a decimal comma", %{conn: conn} do
+  test "a crafted existing site mode in a form change keeps the new idea's status row", %{conn: conn} do
     %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
     store_market_lists()
-
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    assert has_element?(view, "#estimated-cost", "Estimated API cost: about $0.24")
+    view
+    |> element("#research-form")
+    |> render_change(%{"run" => %{"mode" => "existing_site", "domain" => "hotel-testowy.example"}})
+
+    assert has_element?(
+             view,
+             "#new-research-status-line",
+             "I'll research your business idea, so you can decide with confidence."
+           )
+
+    refute has_element?(view, "#research-domain")
   end
 
-  test "adding a city updates the estimated cost", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+  test "the new research screen shows no cost, before or after a change, even with paid requests recorded", %{
+    conn: conn
+  } do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = insert(:run, account: scope.account)
+    insert(:api_request, run: run, cost: Decimal.new("0.075"))
     store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    view |> element("#research-form") |> render_change(%{"run" => %{"city" => "Gdańsk"}})
+    {:ok, view, html} = live(conn, ~p"/app/research/new")
+    changed_html = view |> element("#research-form") |> render_change(%{"run" => %{"city" => "Gdańsk"}})
 
-    assert has_element?(view, "#estimated-cost", "Estimated API cost: about $0.33")
-  end
-
-  test "choosing an existing site adds the ranked phrases, indexed page count, Business Profile and linking sites requests to the estimated cost",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(view, "#estimated-cost", "Estimated API cost: about $0.41")
+    assert has_element?(view, "#recent-run-#{run.id}")
+    refute has_element?(view, "#estimated-cost")
+    refute html =~ ~r/cost|\$/i
+    refute changed_html =~ ~r/cost|\$/i
   end
 
   test "clicking an example prompt fills the textarea with it", %{conn: conn} do
@@ -353,12 +595,11 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     view
     |> element("#research-form")
-    |> render_change(%{"run" => %{"description" => "", "mode" => "existing_site", "city" => "Gdańsk"}})
+    |> render_change(%{"run" => %{"description" => "", "city" => "Gdańsk"}})
 
     view |> element("#example-prompt-1") |> render_click()
 
     assert has_element?(view, "#research-description", "A coffee roastery that ships")
-    assert has_element?(view, "#research-mode option[value=existing_site][selected]")
     assert has_element?(view, "#research-city[value='Gdańsk']")
   end
 
@@ -375,86 +616,6 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert has_element?(view, "#research-description", "Mój własny opis")
   end
 
-  test "crafted Priority Services that are not a list show no service fields", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"priority_services" => "jedna usługa"}})
-
-    refute has_element?(view, "#research-service-1")
-    assert has_element?(view, "#show-services")
-  end
-
-  test "choosing an existing site shows the domain field as required", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    refute has_element?(view, "#research-domain")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(view, "#research-domain[required]")
-  end
-
-  test "+ Domain shows an optional domain field for a new idea", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#show-domain") |> render_click()
-
-    assert has_element?(view, "#research-domain")
-    refute has_element?(view, "#research-domain[required]")
-    refute has_element?(view, "#show-domain")
-  end
-
-  test "+ Usługi shows one field per Priority Service", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#show-services") |> render_click()
-
-    for number <- 1..Run.max_priority_services() do
-      assert has_element?(view, "#research-service-#{number}[name='run[priority_services][]']")
-    end
-
-    refute has_element?(view, "#research-service-#{Run.max_priority_services() + 1}")
-  end
-
-  test "the existing site form asks for no Google account connection", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view |> element("#research-form") |> render_change(%{"run" => %{"mode" => "existing_site"}})
-
-    assert has_element?(view, "#research-domain")
-    refute has_element?(view, "#search-console-note")
-    refute has_element?(view, "#connect-search-console")
-  end
-
-  test "the existing site mode in the address opens that mode with the domain field", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-
-    assert has_element?(view, "#research-mode option[value=existing_site][selected]")
-    assert has_element?(view, "#research-domain")
-  end
-
-  test "an unknown mode in the address falls back to a new idea", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=agency")
-
-    assert has_element?(view, "#research-mode option[value=new_idea][selected]")
-  end
-
   test "a valid submit starts a run in the user's Account and goes to its run screen", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
@@ -466,11 +627,9 @@ defmodule DirmoonWeb.NewResearchLiveTest do
       |> render_submit(%{
         "run" => %{
           "description" => "Wypożyczalnia kajaków nad jeziorem, spływy z przewodnikiem",
-          "mode" => "new_idea",
           "country_code" => market.country.country_code,
           "language_code" => market.language.language_code,
-          "city" => "Olsztyn",
-          "priority_services" => ["spływy kajakowe", ""]
+          "city" => "Olsztyn"
         }
       })
 
@@ -481,11 +640,12 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert run.account_id == scope.account.id
     assert run.description == "Wypożyczalnia kajaków nad jeziorem, spływy z przewodnikiem"
     assert run.city == "Olsztyn"
-    assert run.priority_services == ["spływy kajakowe"]
     assert run.country_code == market.country.country_code
     assert run.country_name == market.country.name
     assert run.language_code == market.language.language_code
     assert run.language_name == market.language.name
+    assert run.mode == :new_idea
+    assert run.domain == nil
     assert_enqueued(worker: GenerateSeeds, args: %{run_id: run.id})
   end
 
@@ -497,7 +657,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     view
     |> element("#research-form")
     |> render_submit(%{
-      "run" => %{"description" => "  ", "mode" => "new_idea", "country_code" => market.country.country_code}
+      "run" => %{"description" => "  ", "country_code" => market.country.country_code}
     })
 
     assert has_element?(view, "#research-description-field", "can't be blank")
@@ -505,425 +665,26 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     refute_enqueued(worker: GenerateSeeds)
   end
 
-  test "an existing site without a domain shows the domain error and starts no run", %{conn: conn} do
+  test "a crafted priority_services param changes nothing: the form validates and starts the research", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
+    crafted_params = new_idea_params(market, %{"priority_services" => ["strzyżenie", "koloryzacja"]})
 
-    view
-    |> element("#research-form")
-    |> render_submit(%{
-      "run" => %{
-        "description" => "Kancelaria notarialna w centrum miasta",
-        "mode" => "existing_site",
-        "country_code" => market.country.country_code,
-        "language_code" => market.language.language_code,
-        "domain" => ""
-      }
-    })
-
-    assert has_element?(view, "#research-domain-field", "can't be blank")
-    assert Research.list_runs(scope) == []
-  end
-
-  test "six Priority Services show the services error and start no run", %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new")
-
-    view
-    |> element("#research-form")
-    |> render_submit(%{
-      "run" => %{
-        "description" => "Studio fryzjerskie dla dzieci i dorosłych",
-        "mode" => "new_idea",
-        "country_code" => market.country.country_code,
-        "language_code" => market.language.language_code,
-        "priority_services" => ["strzyżenie", "koloryzacja", "upięcia", "keratyna", "baleyage", "trwała"]
-      }
-    })
-
-    assert has_element?(view, "#research-services-field", "should have at most 5")
-    assert Research.list_runs(scope) == []
-  end
-
-  test "in Existing Site mode the address comes first, with Read my site beside it and a hint pointing at it",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    store_market_lists()
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-
-    assert has_element?(view, "label[for=research-domain]", "Your site's address (required)")
-    assert has_element?(view, "#research-domain-field #read-site[type=button]", "Read my site")
-    assert has_element?(view, "#research-description-hint", "Paste your address and press Read my site")
-
-    ids =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#research-prompt-box [id^=research-][id$=-field]")
-      |> LazyHTML.attribute("id")
-
-    assert Enum.take(ids, 2) == ["research-domain-field", "research-description-field"]
-
-    fill_existing_site(view, store_market_lists(), %{"description" => "Hotel dla psów"})
-
-    refute has_element?(view, "#research-description-hint")
-  end
-
-  test "Read my site fills the empty description with a draft from the home page, in the Market's language, which I can edit",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    test_pid = self()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów w Gdańsku.", url: url}} end)
-
-    expect(Dirmoon.LLMMock, :structured, 1, fn %{task: :describe_site, input: input} ->
-      send(test_pid, {:asked, input})
-      {:ok, %{"description" => "Hotel dla psów w Gdańsku."}, Decimal.new("0.003")}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "https://www.hotel-testowy.example/"})
-
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    assert_received {:asked, %{address: "https://hotel-testowy.example/", language_name: language_name}}
-    assert language_name == market.language.name
-    assert has_element?(view, "#research-description", "Hotel dla psów w Gdańsku.")
-    refute has_element?(view, "#research-description[readonly]")
-    refute has_element?(view, "#draft-description")
-
-    fill_existing_site(view, market, %{"description" => "Hotel dla psów w Gdańsku, z ogrodem."})
-
-    assert has_element?(view, "#research-description", "Hotel dla psów w Gdańsku, z ogrodem.")
-  end
-
-  test "while my site is read the button says Reading… and can't start a second read", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    test_pid = self()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
-      send(test_pid, {:reading, self()})
-
-      receive do
-        :answer -> {:ok, %{"description" => "Hotel dla psów."}, Decimal.new("0.003")}
-      end
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-
-    view |> element("#read-site") |> render_click()
-    assert_receive {:reading, reader}
-
-    assert has_element?(view, "#read-site[disabled][aria-busy=true]", "Reading…")
-    render_click(view, "read_site", %{})
-    fill_existing_site(view, market, %{"city" => "Gdańsk"})
-
-    send(reader, :answer)
-    render_async(view)
-
-    assert has_element?(view, "#read-site:not([disabled])", "Read my site")
-    assert has_element?(view, "#research-description", "Hotel dla psów.")
-  end
-
-  test "starting the research with the drafted description adds the draft's request to its API Cost",
-       %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    expect(Dirmoon.LLMMock, :structured, 1, fn _request ->
-      {:ok, %{"description" => "Hotel dla psów w Gdańsku."}, Decimal.new("0.003")}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
+    view |> element("#research-form") |> render_change(%{"run" => crafted_params})
 
     {:error, {:live_redirect, _redirect}} =
       view
       |> element("#research-form")
-      |> render_submit(%{"run" => existing_site_params(market, %{"domain" => "https://hotel-testowy.example/"})})
+      |> render_submit(%{"run" => crafted_params})
 
-    assert [%Run{description: "Hotel dla psów w Gdańsku."} = run] = Research.list_runs(scope)
-    assert [%ApiRequest{service: "llm", operation: "describe_site"}] = Repo.all_by(ApiRequest, run_id: run.id)
-    assert Decimal.equal?(Research.run_cost(run), Decimal.new("0.003"))
-  end
-
-  test "a draft made for another address than the one I start with is not recorded on the research",
-       %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    stub(Dirmoon.LLMMock, :structured, fn _request ->
-      {:ok, %{"description" => "Hotel dla psów."}, Decimal.new("0.003")}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    fill_existing_site(view, market, %{"domain" => "inny-hotel.example", "description" => "Hotel dla psów."})
-
-    {:error, {:live_redirect, _redirect}} =
-      view
-      |> element("#research-form")
-      |> render_submit(%{"run" => existing_site_params(market, %{"domain" => "inny-hotel.example"})})
-
-    assert [run] = Research.list_runs(scope)
-    assert Repo.all(ApiRequest) == []
-    assert Decimal.equal?(Research.run_cost(run), Decimal.new(0))
-  end
-
-  test "a draft that comes back after I changed the address is dropped", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    test_pid = self()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    stub(Dirmoon.LLMMock, :structured, fn _request ->
-      send(test_pid, {:reading, self()})
-
-      receive do
-        :answer -> {:ok, %{"description" => "Hotel dla psów."}, Decimal.new("0.003")}
-      end
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    assert_receive {:reading, reader}
-
-    fill_existing_site(view, market, %{"domain" => "inny-hotel.example"})
-    send(reader, :answer)
-    render_async(view)
-
-    refute has_element?(view, "#research-description", "Hotel dla psów.")
-    refute has_element?(view, "#draft-description")
-  end
-
-  test "a failed read that comes back after I changed the address shows no reason under the new address",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    test_pid = self()
-
-    stub(Dirmoon.WebPageMock, :fetch_text, fn _url ->
-      send(test_pid, {:reading, self()})
-
-      receive do
-        :answer -> {:error, "HTTP 404"}
-      end
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    assert_receive {:reading, reader}
-
-    fill_existing_site(view, market, %{"domain" => "inny-hotel.example"})
-    send(reader, :answer)
-    assert_receive {:reading, ^reader}
-    send(reader, :answer)
-    render_async(view)
-
-    refute has_element?(view, "#read-site-error")
-    assert has_element?(view, "#read-site:not([disabled])")
-  end
-
-  @tag :capture_log
-  test "a read that crashes after I changed the address shows no error under the new address", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    test_pid = self()
-
-    stub(Dirmoon.WebPageMock, :fetch_text, fn _url ->
-      send(test_pid, {:reading, self()})
-
-      receive do
-        :answer -> raise "the reader broke"
-      end
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    assert_receive {:reading, reader}
-
-    fill_existing_site(view, market, %{"domain" => "inny-hotel.example"})
-    send(reader, :answer)
-    render_async(view)
-
-    refute has_element?(view, "#read-site-error")
-    assert has_element?(view, "#read-site:not([disabled])")
-  end
-
-  test "a description I typed is never overwritten: the draft is offered beside it, and Use this replaces it",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    stub(Dirmoon.LLMMock, :structured, fn _request ->
-      {:ok, %{"description" => "Hotel dla psów."}, Decimal.new("0.003")}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example", "description" => "Mój własny opis."})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    assert has_element?(view, "#research-description", "Mój własny opis.")
-    assert has_element?(view, "#draft-description #draft-description-text", "Hotel dla psów.")
-
-    view |> element("#use-draft") |> render_click()
-
-    assert has_element?(view, "#research-description", "Hotel dla psów.")
-    refute has_element?(view, "#draft-description")
-  end
-
-  test "a description still equal to the earlier draft is replaced by the next draft", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn url -> {:ok, %{text: "Hotel dla psów.", url: url}} end)
-
-    expect(Dirmoon.LLMMock, :structured, 2, fn %{input: %{address: address}} ->
-      {:ok, %{"description" => "Opis strony #{address}"}, Decimal.new("0.003")}
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example/oferta"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    assert has_element?(view, "#research-description", "Opis strony https://hotel-testowy.example/")
-    refute has_element?(view, "#draft-description")
-  end
-
-  test "a home page that can't be opened says why under the address, and I can still describe the business myself",
-       %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn _url -> {:error, "HTTP 404"} end)
-    expect(Dirmoon.LLMMock, :structured, 0, fn _request -> {:error, "not called"} end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    assert has_element?(
-             view,
-             "#research-domain-field #read-site-error",
-             "I couldn't open https://hotel-testowy.example/: HTTP 404."
-           )
-
-    {:error, {:live_redirect, _redirect}} =
-      view
-      |> element("#research-form")
-      |> render_submit(%{"run" => existing_site_params(market, %{"description" => "Hotel dla psów w Gdańsku."})})
-
-    assert [%Run{description: "Hotel dla psów w Gdańsku."}] = Research.list_runs(scope)
-  end
-
-  test "changing the address clears the reason the last read failed", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn _url -> {:error, "HTTP 404"} end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-    fill_existing_site(view, market, %{"description" => "Hotel dla psów."})
-
-    assert has_element?(view, "#read-site-error")
-
-    fill_existing_site(view, market, %{"domain" => "inny-hotel.example"})
-
-    refute has_element?(view, "#read-site-error")
-  end
-
-  test "Read my site without an address, or without a language I can write in, says what's missing and reads nothing",
-       %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    expect(Dirmoon.WebPageMock, :fetch_text, 0, fn _url -> {:error, "not called"} end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "not a site"})
-    view |> element("#read-site") |> render_click()
-
-    assert has_element?(view, "#read-site-error", "Type your site's address first, like yourbusiness.com.")
-
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example", "language_code" => "x-not-stored"})
-    view |> element("#read-site") |> render_click()
-
-    assert has_element?(view, "#read-site-error", "Choose the research's language first")
-  end
-
-  @tag :capture_log
-  test "a read that crashes says something went wrong and leaves the screen working", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    stub(Dirmoon.WebPageMock, :fetch_text, fn _url -> raise "the reader broke" end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-    view |> element("#read-site") |> render_click()
-    render_async(view)
-
-    assert has_element?(view, "#read-site-error", "Something went wrong while I read your site.")
-    assert has_element?(view, "#read-site:not([disabled])")
-  end
-
-  test "after five reads on one screen I say so instead of reading again", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    expect(Dirmoon.WebPageMock, :fetch_text, 10, fn _url -> {:error, "HTTP 503"} end)
-
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"domain" => "hotel-testowy.example"})
-
-    for _read <- 1..5 do
-      view |> element("#read-site") |> render_click()
-      render_async(view)
-    end
-
-    view |> element("#read-site") |> render_click()
-
-    assert has_element?(view, "#read-site-error", "I've read your site 5 times on this screen.")
-  end
-
-  test "Use this with no draft on offer changes nothing", %{conn: conn} do
-    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
-    market = store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
-    fill_existing_site(view, market, %{"description" => "Mój opis."})
-
-    render_click(view, "use_draft", %{})
-
-    assert has_element?(view, "#research-description", "Mój opis.")
+    assert [%Run{status: :running}] = Research.list_runs(scope)
   end
 
   test "a paid request sent in the form's params is never recorded on the research", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     injected = %{
       "service" => "llm",
@@ -938,7 +699,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
       |> element("#research-form")
       |> render_submit(%{
         "run" =>
-          Map.merge(existing_site_params(market, %{"description" => "Hotel dla psów."}), %{
+          Map.merge(new_idea_params(market, %{"description" => "Hotel dla psów."}), %{
             "ledger_entries" => %{"0" => injected},
             "api_requests" => %{"0" => injected}
           }),
@@ -950,17 +711,63 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert Decimal.equal?(Research.run_cost(run), Decimal.new(0))
   end
 
-  test "an Existing Site research starts from the existing site mode in the address", %{conn: conn} do
+  test "the form asks for no website: no mode choice, no domain field and no + Domain chip", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+    {:ok, view, html} = live(conn, ~p"/app/research/new")
+
+    refute has_element?(view, "#research-mode")
+    refute has_element?(view, "#research-domain")
+    refute has_element?(view, "#show-domain")
+    refute has_element?(view, "#read-site")
+    refute html =~ "Read my site"
+  end
+
+  test "the old existing site link shows the plain form", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
+
+    assert has_element?(view, "#research-form #research-description")
+    refute has_element?(view, "#research-mode")
+    refute has_element?(view, "#research-domain")
+    refute has_element?(view, "#research-description-hint")
+
+    assert has_element?(
+             view,
+             "#new-research-status-line",
+             "I'll research your business idea, so you can decide with confidence."
+           )
+  end
+
+  test "a crafted existing site mode in the submitted form still starts a New Idea", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
-    {:ok, view, _html} = live(conn, ~p"/app/research/new?mode=existing_site")
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     {:error, {:live_redirect, _redirect}} =
       view
       |> element("#research-form")
-      |> render_submit(%{"run" => existing_site_params(market, %{"description" => "Hotel dla psów w Gdańsku."})})
+      |> render_submit(%{"run" => new_idea_params(market, %{"mode" => "existing_site"})})
 
-    assert [%Run{mode: :existing_site, domain: "hotel-testowy.example", status: :running}] = Research.list_runs(scope)
+    assert [%Run{mode: :new_idea, domain: nil, status: :running} = run] = Research.list_runs(scope)
+    refute Repo.get_by(SiteScan, run_id: run.id)
+  end
+
+  test "a crafted domain in the submitted form is not stored on the research", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    {:error, {:live_redirect, _redirect}} =
+      view
+      |> element("#research-form")
+      |> render_submit(%{
+        "run" => new_idea_params(market, %{"domain" => "hotel-testowy.example"})
+      })
+
+    assert [%Run{mode: :new_idea, domain: nil}] = Research.list_runs(scope)
   end
 
   test "a signed-out visitor is sent to sign in", %{conn: conn} do
@@ -986,7 +793,9 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     assert has_element?(view, "#app-status #app-note", "3 researches left")
+    assert has_element?(view, "#research-actions #start-research[type=submit][data-variant=lime]")
     refute has_element?(view, "#no-researches-left")
+    refute has_element?(view, "#buy-research")
   end
 
   test "with one research left the status row says so in the singular", %{conn: conn} do
@@ -1006,39 +815,81 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
     refute has_element?(view, "#app-note")
+    assert has_element?(view, "#research-actions #start-research[type=submit][data-variant=lime]")
     refute has_element?(view, "#no-researches-left")
+    refute has_element?(view, "#buy-research")
   end
 
-  test "with no research left the screen says so and links to the plan screen", %{conn: conn} do
+  test "with no research left the action line says so and its one lime button buys a research, with no start button",
+       %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
     store_market_lists()
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
 
-    assert has_element?(view, "#no-researches-left", "You have no research left.")
-    assert has_element?(view, "#no-researches-left a#plan-link[href='/app/billing']")
+    assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
+    assert has_element?(view, "#research-actions #no-researches-left .hero-exclamation-circle")
+    assert has_element?(view, "#research-actions a#buy-research[data-variant=lime]", "Buy a research to start")
+
+    assert view |> element("#buy-research") |> render() |> LazyHTML.from_fragment() |> LazyHTML.attribute("href") == [
+             ~p"/app/billing"
+           ]
+
+    refute has_element?(view, "#start-research")
+    refute has_element?(view, "#research-form [type=submit]")
+    assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#no-researches-left") |> Enum.count() == 1
+    assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-variant=lime]") |> Enum.count() == 1
     refute has_element?(view, "#app-note")
   end
 
-  test "starting a research with no research left starts no run and says there is none left", %{conn: conn} do
+  test "with no research left the form stays fillable", %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
+    market = store_market_lists()
+
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_change(%{"run" => new_idea_params(market, %{"city" => "Gdańsk"})})
+
+    assert has_element?(view, "#research-description:not([disabled])", "Hotel dla psów w Gdańsku.")
+    assert has_element?(view, "#research-city[value='Gdańsk']:not([disabled])")
+    assert has_element?(view, "#research-country:not([disabled])")
+    assert has_element?(view, "#research-language:not([disabled])")
+  end
+
+  test "a submit crafted with no research left starts no run and still says there is none left", %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_submit(%{"run" => new_idea_params(market, %{})})
+
+    assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
+    assert has_element?(view, "#research-actions a#buy-research")
+    refute has_element?(view, "#start-research")
+    assert Repo.aggregate(Run, :count) == 0
+    refute_enqueued(worker: GenerateSeeds)
+  end
+
+  test "spending the last research elsewhere turns the start button into the buy button on the next start",
+       %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
     allowance = insert(:allowance, account: account, researches: 1)
     market = store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
+    assert has_element?(view, "#start-research")
     insert(:run, account: account, allowance: allowance)
 
     view
     |> element("#research-form")
-    |> render_submit(%{
-      "run" => %{
-        "description" => "Wypożyczalnia kajaków nad jeziorem",
-        "mode" => "new_idea",
-        "country_code" => market.country.country_code,
-        "language_code" => market.language.language_code
-      }
-    })
+    |> render_submit(%{"run" => new_idea_params(market, %{})})
 
-    assert has_element?(view, "#no-researches-left a#plan-link[href='/app/billing']")
+    assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
+    assert has_element?(view, "#research-actions a#buy-research[href='/app/billing']")
+    refute has_element?(view, "#start-research")
     refute has_element?(view, "#app-note")
     assert Repo.aggregate(Run, :count) == 1
     refute_enqueued(worker: GenerateSeeds)
@@ -1056,7 +907,6 @@ defmodule DirmoonWeb.NewResearchLiveTest do
       |> render_submit(%{
         "run" => %{
           "description" => "Wypożyczalnia kajaków nad jeziorem",
-          "mode" => "new_idea",
           "country_code" => market.country.country_code,
           "language_code" => market.language.language_code
         }
@@ -1074,19 +924,12 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
   defp days_from_now(days), do: :second |> DateTime.utc_now() |> DateTime.shift(day: days)
 
-  defp fill_existing_site(view, market, params) do
-    view
-    |> element("#research-form")
-    |> render_change(%{"run" => existing_site_params(market, params)})
-  end
-
-  defp existing_site_params(market, params) do
+  defp new_idea_params(market, params) do
     Map.merge(
       %{
-        "mode" => "existing_site",
+        "description" => "Hotel dla psów w Gdańsku.",
         "country_code" => market.country.country_code,
-        "language_code" => market.language.language_code,
-        "domain" => "hotel-testowy.example"
+        "language_code" => market.language.language_code
       },
       params
     )

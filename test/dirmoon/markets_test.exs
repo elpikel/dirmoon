@@ -124,8 +124,36 @@ defmodule Dirmoon.MarketsTest do
   end
 
   test "codes that are missing or not stored find no country and no language" do
-    assert Markets.find_market(%{country_code: "T-unknown", language_code: "x-unknown"}) == %{country: nil, language: nil}
-    assert Markets.find_market(%{country_code: nil, language_code: nil}) == %{country: nil, language: nil}
+    assert Markets.find_market(%{country_code: "T-unknown", language_code: "x-unknown"}) ==
+             %{country: nil, language: nil, first_page_country: nil}
+
+    assert Markets.find_market(%{country_code: nil, language_code: nil}) ==
+             %{country: nil, language: nil, first_page_country: nil}
+  end
+
+  test "no country is the whole world, whose first pages come from the configured country when it is stored" do
+    first_page_country = insert(:market_country, country_code: Markets.first_page_country_code())
+    language = insert(:market_language)
+
+    assert %{country: nil, language: %Language{}, first_page_country: %Country{name: name}} =
+             Markets.find_market(%{country_code: nil, language_code: language.language_code})
+
+    assert name == first_page_country.name
+  end
+
+  test "a country market has no first-page country of its own" do
+    insert(:market_country, country_code: Markets.first_page_country_code())
+    country = insert(:market_country)
+
+    assert %{country: %Country{}, first_page_country: nil} =
+             Markets.find_market(%{country_code: country.country_code, language_code: nil})
+  end
+
+  test "worldwide keyword requests carry no location, every other one carries its location code" do
+    request = %{phrases: ["kayak rental"], language_code: "en"}
+
+    assert Markets.with_location(request, Markets.world_location_code()) == request
+    assert Markets.with_location(request, 2616) == Map.put(request, :location_code, 2616)
   end
 
   test "a first run starts in the United States, in English" do

@@ -348,6 +348,10 @@ defmodule Dirmoon.Workers.CheckCompetitorPricesTest do
     assert [%CompetitorPage{linking_sites: nil}] = PriceChecks.get_for_niche(price_check.niche).competitor_pages
   end
 
+  test "a Price Check job is stopped after 30 minutes; the pages it read stay read" do
+    assert CheckCompetitorPrices.timeout(%Oban.Job{}) == to_timeout(minute: 30)
+  end
+
   defp html_page(url, text),
     do: %{
       url: url,

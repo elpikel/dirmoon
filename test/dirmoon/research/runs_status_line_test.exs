@@ -12,7 +12,7 @@ defmodule Dirmoon.Research.RunsStatusLineTest do
   test "it counts the runs and says how many wait for a niche choice" do
     runs = [build(:run, status: :stopped), build(:run, status: :awaiting_choice), build(:run, status: :stopped)]
 
-    assert RunsStatusLine.sentence(runs) == "You have 3 research runs: 1 waiting for you to choose a topic."
+    assert RunsStatusLine.sentence(runs) == "You have 3 research runs: 1 done."
   end
 
   test "it names the runs in progress, waiting for a choice and failed, in that order" do
@@ -24,7 +24,7 @@ defmodule Dirmoon.Research.RunsStatusLineTest do
     ]
 
     assert RunsStatusLine.sentence(runs) ==
-             "You have 4 research runs: 1 in progress, 2 waiting for you to choose a topic, 1 failed."
+             "You have 4 research runs: 1 in progress, 2 done, 1 failed."
   end
 
   test "runs that need nothing from the User are only counted" do

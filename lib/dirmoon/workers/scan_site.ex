@@ -34,6 +34,9 @@ defmodule Dirmoon.Workers.ScanSite do
     end
   end
 
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 30)
+
   defp crawl_safely(site_scan) do
     Crawler.crawl(site_scan)
   rescue

@@ -9,4 +9,7 @@ defmodule Dirmoon.Workers.FetchVolumes do
 
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 3, &Volumes.fetch/1)
+
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 20)
 end

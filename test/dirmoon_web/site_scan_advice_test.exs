@@ -153,8 +153,7 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
              title: "1 topic worth going after has no page on your site.",
              meaning:
                "People search for it, but no page of yours is about it, so Google has nothing of yours to show for it: “Hotel”.",
-             action:
-               "Choose this topic in the results and I'll write the brief for its page: the plan and the text, ready to hand over."
+             action: "Add a page about it to your site."
            }},
           {:niche_coverage, :niches_with_page, :good, [figures: %{niche_count: 1}],
            %{
@@ -407,7 +406,7 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
 
     assert %{meaning: meaning} =
              advice(:niche_coverage, :niches_without_page, :problem,
-               figures: %{niche_count: 5, niches: Enum.map(1..5, &%{id: &1, name: "Temat #{&1}", volume: 10})}
+               figures: %{niche_count: 5, niches: Enum.map(1..5, &%{id: &1, name: "Temat #{&1}", demand: 10})}
              )
 
     assert meaning =~ ": “Temat 1”, “Temat 2”, “Temat 3” and 2 more."
@@ -467,6 +466,21 @@ defmodule DirmoonWeb.SiteScanAdviceTest do
     for question <- Finding.questions() do
       assert SiteScanAdvice.question(question) =~ ~r/\?$/
     end
+  end
+
+  test "Findings are grouped by question in the screen's order, every question present, each group in the Findings' own order" do
+    https = Finding.new(%{question: :findable, check: :https, level: :problem})
+    sitemap = Finding.new(%{question: :findable, check: :sitemap, level: :warning})
+    without_page = Finding.new(%{question: :niche_coverage, check: :niches_without_page, level: :problem})
+    structured_data = Finding.new(%{question: :business, check: :structured_data, level: :warning})
+
+    assert SiteScanAdvice.findings_by_question([sitemap, structured_data, https, without_page]) == [
+             %{question: :niche_coverage, findings: [without_page]},
+             %{question: :findable, findings: [sitemap, https]},
+             %{question: :page_content, findings: []},
+             %{question: :visitor, findings: []},
+             %{question: :business, findings: [structured_data]}
+           ]
   end
 
   test "each level has a text label, so colour is never the only sign" do

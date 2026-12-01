@@ -59,6 +59,17 @@ defmodule Dirmoon.DataForSEO.DemoTest do
     assert volume_row == seed_row
   end
 
+  test "worldwide requests, with no location, get demo phrase ideas and volumes that match each other" do
+    {:ok, %{rows: [seed_row | _rows]}} = Demo.phrase_ideas(%{seeds: ["kayak rental"], language_code: "en"})
+
+    assert {:ok, %{rows: [volume_row], cost: cost}} =
+             Demo.search_volumes(%{phrases: ["kayak rental"], language_code: "en"})
+
+    assert volume_row == seed_row
+    assert volume_row.search_volume > 0
+    assert Decimal.equal?(cost, 0)
+  end
+
   test "search volumes for more than a thousand phrases fail like the real API" do
     phrases = Enum.map(1..1001, &"fraza #{&1}")
 

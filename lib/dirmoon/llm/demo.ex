@@ -39,8 +39,8 @@ defmodule Dirmoon.LLM.Demo do
 
   defp answer(output), do: {:ok, output, Decimal.new(0)}
 
-  defp seeds(%{description: description, city: city, priority_services: priority_services}) do
-    words = seed_words(%{description: description, priority_services: priority_services})
+  defp seeds(%{description: description, city: city}) do
+    words = seed_words(description)
 
     seeds =
       words
@@ -54,18 +54,12 @@ defmodule Dirmoon.LLM.Demo do
 
   defp padding_seeds, do: Enum.map(1..@seed_count, &"demo fraza #{&1}")
 
-  defp seed_words(%{description: description, priority_services: priority_services}) do
-    service_words = priority_services |> List.wrap() |> Enum.map(&normalise_text/1)
-
-    description_words =
-      description
-      |> to_string()
-      |> String.downcase()
-      |> String.split(~r/[^\p{L}]+/u, trim: true)
-      |> Enum.filter(&(String.length(&1) >= @minimum_seed_word_length))
-
-    (description_words ++ service_words)
-    |> Enum.reject(&(&1 == ""))
+  defp seed_words(description) do
+    description
+    |> to_string()
+    |> String.downcase()
+    |> String.split(~r/[^\p{L}]+/u, trim: true)
+    |> Enum.filter(&(String.length(&1) >= @minimum_seed_word_length))
     |> Enum.uniq()
   end
 

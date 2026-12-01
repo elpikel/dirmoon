@@ -67,15 +67,14 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
              "Describe your idea in one sentence. dirmoon checks what people really search for on Google and tells you, in plain words, if it's worth building."
   end
 
-  test "the description offers both testing an idea and a list of what to fix on an existing website, within 160 characters",
+  test "the description offers testing an idea, within 160 characters",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert [description] = document |> LazyHTML.query("meta[name=description]") |> LazyHTML.attribute("content")
 
     assert description ==
-             "Niche finder: test a business idea with real monthly search volume and keyword competition. " <>
-               "Or paste your site and get a plain-English list of what to fix."
+             "Niche finder: test a business idea with real monthly search volume and keyword competition."
 
     assert String.length(description) <= 160
   end
@@ -398,19 +397,17 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert launch |> LazyHTML.query("blockquote") |> Enum.count() == 0
   end
 
-  test "the last step answers with a score, a plain verdict, without an example or a report mock-up",
+  test "the last step answers in plain words and sorts the topics, without an example or a report mock-up",
        %{conn: conn} do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     arrival = LazyHTML.query(document, "#journey-steps-arrival")
 
     assert arrival |> LazyHTML.query("[data-part=lead]") |> squish() ==
-             "dirmoon gives your idea a score from 0 to 10 and a plain verdict: worth a try, worth it but hard, " <>
-               "or probably not worth it."
+             "dirmoon gives you a plain answer: people search for this, they search but not many, or almost nobody does. " <>
+               "It sorts the topics into ones to go for, harder ones and ones to skip."
 
-    assert arrival |> LazyHTML.query("[data-part=decision]") |> Enum.map(&squish/1) == [
-             "Then dirmoon helps you set your business strategy: it shows which topics to go after and writes content you can use on your website and in your ads."
-           ]
+    assert arrival |> LazyHTML.query("[data-part=decision]") |> Enum.count() == 0
 
     assert document |> LazyHTML.query("#journey [data-surface=dark], #journey figure") |> Enum.count() == 0
   end
@@ -440,6 +437,15 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     document = conn |> recycle() |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#flash-group, [role=alert]") |> Enum.count() == 0
+  end
+
+  test "the landing page never says brief or page plan, nor promises content written for you", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+    text = squish(document)
+
+    refute text =~ ~r/\bbriefs?\b/i
+    refute text =~ ~r/page plans?/i
+    refute text =~ ~r/writes content|hand to whoever/i
   end
 
   defp squish(node) do

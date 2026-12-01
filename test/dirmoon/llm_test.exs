@@ -52,7 +52,7 @@ defmodule Dirmoon.LLMTest do
       system: "Jesteś ekspertem SEO.",
       prompt: "Wymyśl frazy dla hotelu dla psów.",
       schema: %{"type" => "object"},
-      input: %{description: "Hotel dla psów", city: nil, priority_services: []}
+      input: %{description: "Hotel dla psów", city: nil}
     }
   end
 end

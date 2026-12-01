@@ -27,7 +27,7 @@ defmodule Dirmoon.Pages.BriefWriter do
   alias Dirmoon.WebPage.HostName
 
   @no_page_result "No page to write"
-  @invalid_brief_error "The model returned an invalid brief"
+  @invalid_brief_error "The model returned an invalid page plan"
   @phrase_limit 40
   @seeds_step Steps.number!(:seeds)
   @written_keys ~w(title h1 slug intro sections short_answer phrases primary_phrase)
@@ -67,9 +67,9 @@ defmodule Dirmoon.Pages.BriefWriter do
   Writes and stores the Brief of the run's `:writing` page and marks it
   `:ready` (`Dirmoon.Pages.store_brief/2`).
 
-  Returns `{:ok, %{result: "Brief ready: <H1>", output: %{"page_id" => id}}}`,
+  Returns `{:ok, %{result: "Page plan ready: <H1>", output: %{"page_id" => id}}}`,
   `{:skip, "No page to write"}` when no page is `:writing`,
-  `{:error, "The model returned an invalid brief"}` or the LLM's `{:error, reason}`.
+  `{:error, "The model returned an invalid page plan"}` or the LLM's `{:error, reason}`.
   """
   def write(%Run{} = run) do
     case Pages.writing_page_for_run(run) do
@@ -84,7 +84,7 @@ defmodule Dirmoon.Pages.BriefWriter do
     with {:ok, brief_params} <-
            Ledger.fetch(run, %{service: "llm", operation: "brief", request: request}, fn -> cleaned_brief(request) end),
          {:ok, %Page{brief: brief} = written_page} <- Pages.store_brief(page, brief_params) do
-      {:ok, %{result: "Brief ready: #{brief.h1}", output: %{"page_id" => written_page.id}}}
+      {:ok, %{result: "Page plan ready: #{brief.h1}", output: %{"page_id" => written_page.id}}}
     else
       {:error, %Ecto.Changeset{}} -> {:error, @invalid_brief_error}
       {:error, reason} -> {:error, reason}

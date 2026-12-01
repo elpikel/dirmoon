@@ -25,10 +25,19 @@ defmodule Dirmoon.DataForSEO do
         }
   @type serp_row :: %{position: integer(), url: String.t(), domain: String.t(), title: String.t() | nil}
   @type answer(row) :: {:ok, %{rows: [row], raw: map(), cost: Decimal.t()}} | {:error, term()}
+  @type service_error :: %{status_code: integer(), message: String.t()}
   @type location :: %{location_code: integer(), name: String.t(), raw: map(), cost: Decimal.t()}
 
-  @type phrase_ideas_request :: %{seeds: [String.t()], location_code: integer(), language_code: String.t()}
-  @type search_volumes_request :: %{phrases: [String.t()], location_code: integer(), language_code: String.t()}
+  @type phrase_ideas_request :: %{
+          required(:seeds) => [String.t()],
+          optional(:location_code) => integer(),
+          required(:language_code) => String.t()
+        }
+  @type search_volumes_request :: %{
+          required(:phrases) => [String.t()],
+          optional(:location_code) => integer(),
+          required(:language_code) => String.t()
+        }
   @type serp_request :: %{phrase: String.t(), location_code: integer(), language_code: String.t()}
   @type ranked_phrase_row :: %{
           phrase: String.t(),
@@ -69,7 +78,7 @@ defmodule Dirmoon.DataForSEO do
 
   @callback phrase_ideas(phrase_ideas_request()) :: answer(phrase_row())
   @callback search_volumes(search_volumes_request()) :: answer(phrase_row())
-  @callback serp_top10(serp_request()) :: answer(serp_row())
+  @callback serp_top10(serp_request()) :: answer(serp_row()) | {:error, {:service_error, service_error()}}
   @callback ranked_phrases(ranked_phrases_request()) ::
               answer(ranked_phrase_row()) | {:error, {:ranked_phrases_unavailable, ranked_phrases_unavailable()}}
   @callback indexed_page_count(indexed_page_count_request()) :: indexed_page_count()
@@ -80,16 +89,37 @@ defmodule Dirmoon.DataForSEO do
   @callback countries() :: {:ok, [country()]} | {:error, term()}
   @callback languages() :: {:ok, [language()]} | {:error, term()}
 
-  @doc "Phrases related to up to #{@max_seeds} seeds, with country volumes."
+  @doc """
+  Phrases related to up to #{@max_seeds} seeds, with their volumes in the
+  request's location, or worldwide when the request has no `location_code`.
+  """
   @spec phrase_ideas(phrase_ideas_request()) :: answer(phrase_row())
   def phrase_ideas(request), do: adapter().phrase_ideas(request)
 
-  @doc "Volume, CPC and trend for up to #{@max_phrases} phrases."
+  @doc """
+  Volume, CPC and trend for up to #{@max_phrases} phrases in the request's
+  location, or worldwide when the request has no `location_code`.
+  """
   @spec search_volumes(search_volumes_request()) :: answer(phrase_row())
   def search_volumes(request), do: adapter().search_volumes(request)
 
-  @doc "The organic Google top 10 for one phrase."
-  @spec serp_top10(serp_request()) :: answer(serp_row())
+  @doc """
+  The organic Google top 10 for one phrase, as seen from the request's
+  location (always given).
+
+  When DataForSEO's own fetch of the search fails (the task's status 40101
+  "Internal SE Server Error.", or one of its internal errors 50000–59999,
+  for the task or the whole request), the answer is
+  `{:error, {:service_error, %{status_code:, message:}}}` with DataForSEO's
+  status code and its message (`"DataForSEO: …"`): it may pass, and it may
+  be about this one search. 40101's meaning comes from the owner's
+  DataForSEO request log (2026-12-01, function `live/advanced`); the other
+  401xx codes are unverified. Any other failure (a refusal of the account's
+  access, funds or rate such as 40100 or 402xx, an invalid field, a code
+  not placed, no answer at all, a timeout) is `{:error, reason}` as for the
+  other requests.
+  """
+  @spec serp_top10(serp_request()) :: answer(serp_row()) | {:error, {:service_error, service_error()}}
   def serp_top10(request), do: adapter().serp_top10(request)
 
   @doc """

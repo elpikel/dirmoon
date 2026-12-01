@@ -34,8 +34,7 @@ defmodule DirmoonWeb.PageComparison do
     scanning: "I'm still reading your site.",
     failed: "I couldn't read your site, so I have no page of yours to compare.",
     not_matched: "I haven't matched your pages to the topics yet.",
-    no_page:
-      "You have no page for this topic yet. Choose this topic below and the brief I write is the plan and the text for one."
+    no_page: "You have no page for this topic yet."
   }
 
   @legend [

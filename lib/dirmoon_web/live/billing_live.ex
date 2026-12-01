@@ -1,6 +1,6 @@
 defmodule DirmoonWeb.BillingLive do
   @moduledoc """
-  The plan screen, "Plan" (`/app/billing`, ADR-0004): the researches the
+  The plan screen, "Billing" (`/app/billing`, ADR-0004): the researches the
   Account has left, its monthly plan's state, and the two ways to pay from
   `Dirmoon.Billing.offer/0`, worded by `DirmoonWeb.OfferDisplay` (as on the
   landing page), each a plain form posting to
@@ -38,7 +38,7 @@ defmodule DirmoonWeb.BillingLive do
         )}</span>
       </:status>
       <section id="billing-screen" class="flex flex-col gap-5 px-7 pt-6 pb-8 max-sm:px-4">
-        <h1 class="sr-only">Plan</h1>
+        <h1 class="sr-only">Billing</h1>
         <.payment_notice :if={@payment_notice} notice={@payment_notice} />
 
         <div
@@ -129,7 +129,7 @@ defmodule DirmoonWeb.BillingLive do
     {:ok,
      socket
      |> assign(
-       page_title: "Plan",
+       page_title: "Billing",
        offer: Billing.offer(),
        payment_return?: payment_return?,
        researches_left_at_mount: researches_left,

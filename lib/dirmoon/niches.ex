@@ -12,7 +12,9 @@ defmodule Dirmoon.Niches do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
   alias Dirmoon.Competition
+  alias Dirmoon.Niches.Answer
   alias Dirmoon.Niches.Niche
+  alias Dirmoon.Niches.Recommendation
   alias Dirmoon.Pages
   alias Dirmoon.Pages.Page
   alias Dirmoon.Phrases
@@ -23,7 +25,6 @@ defmodule Dirmoon.Niches do
   alias Dirmoon.Research.Steps
 
   @omitted_reason "left out by the model"
-  @empty_market_totals %{volume: 0, cpc: nil, keyword_ids: []}
   @brief_step Steps.number!(:brief)
 
   @doc """
@@ -62,8 +63,8 @@ defmodule Dirmoon.Niches do
   end
 
   @doc """
-  The run's Niches, highest Score first, unscored ones last in the order the
-  model returned them, each with `phrase_count` set.
+  The run's Niches in the order the model returned them (`position`), each
+  with `phrase_count` set.
   """
   def list_for_run(%Run{id: run_id}) do
     Niche
@@ -71,123 +72,119 @@ defmodule Dirmoon.Niches do
     |> join(:left, [niche: niche], run_phrase in assoc(niche, :run_phrases), as: :run_phrase)
     |> where([niche: niche], niche.run_id == ^run_id)
     |> group_by([niche: niche], niche.id)
-    |> order_by([niche: niche], desc_nulls_last: niche.score, asc: niche.position)
+    |> order_by([niche: niche], asc: niche.position)
     |> select_merge([run_phrase: run_phrase], %{phrase_count: count(run_phrase.id)})
     |> Repo.all()
   end
 
   @doc """
-  The run's Niches as the results screen lists them, in `list_for_run/1`'s
-  order (rejected ones included; `Niche.choosable?/1` tells them apart),
-  each with the market totals of its kept Phrases
-  (`Dirmoon.Phrases.market_totals_by_niche/1`: monthly country `volume` and
-  Volume-weighted `cpc`) and the `competition` pooled over the top 10s of its
-  assessed Phrases: the verdict and who holds them, nil when none of its
-  Phrases was checked. Three queries, whatever the number of Niches.
+  The run's Niches as the results screen lists them, in rank order
+  (`Dirmoon.Niches.Recommendation.rank/1`: Go, then Harder, then Skip),
+  rejected ones included (`Niche.choosable?/1` tells them apart); a Niche
+  left with no kept Phrase (Step 5 rejects a Phrase whose first page
+  couldn't be read) is left out, though its row stays. Each
+  carries the market totals of its kept Phrases
+  (`Dirmoon.Phrases.market_totals/1`): its `demand` in the `place` the run
+  is judged on (one place for every Niche of the run) and the
+  Volume-weighted `cpc`; what its assessed Phrases' first pages pooled
+  say: the `competition` (verdict and
+  who holds them), the `beatable_share` of blogs, forums and directories and
+  the `first_page` counts (`Dirmoon.Competition.first_page_counts/1`), all
+  nil when none of its Phrases was checked; and its `recommendation`, worked
+  out with the skip cut-off of that place (`config :dirmoon, Dirmoon.Niches`).
+  Nothing is stored. Three queries, whatever the number of Niches.
 
-  Returns `[%{niche: %Niche{}, volume: integer, cpc: Decimal | nil, competition: %{verdict: atom, holders: String.t()} | nil}]`.
+  Returns `[%{niche: %Niche{}, demand: integer, cpc: Decimal | nil, place: :city | :country | :world, competition: %{verdict: atom, holders: String.t()} | nil, beatable_share: float | nil, first_page: %{direct:, weak:, other:, total:} | nil, recommendation: :go | :harder | :skip}]`.
   """
   def list_summaries(%Run{} = run) do
     assessment_summaries = Competition.assessment_summaries_for_run(run)
-    market_totals = Phrases.market_totals_by_niche(run)
+    %{place: place, by_niche: totals_by_niche} = Phrases.market_totals(run)
+    skip_below = skip_cut_off(place)
 
     run
     |> list_for_run()
+    |> Enum.filter(&Map.has_key?(totals_by_niche, &1.id))
     |> Enum.map(fn niche ->
-      totals = Map.get(market_totals, niche.id, @empty_market_totals)
+      totals = Map.fetch!(totals_by_niche, niche.id)
+      first_page = pooled_first_page(totals.keyword_ids, assessment_summaries)
 
       %{
         niche: niche,
-        volume: totals.volume,
+        demand: totals.demand,
         cpc: totals.cpc,
-        competition: pooled_competition(totals.keyword_ids, assessment_summaries)
+        place: place,
+        competition: first_page.competition,
+        beatable_share: first_page.beatable_share,
+        first_page: first_page.counts,
+        recommendation: Recommendation.for(%{demand: totals.demand, verdict: first_page.verdict}, skip_below)
       }
     end)
+    |> Recommendation.rank()
+  end
+
+  @doc """
+  The run's Answer (`Dirmoon.Niches.Answer.build/2`) from `summaries` (as
+  `list_summaries/1` returns them), with the cut-offs of the place the run
+  is judged on (`config :dirmoon, Dirmoon.Niches`), taken from the
+  summaries (`Dirmoon.Phrases.judged_place/1` when there are none), and
+  from the kept Phrases of the Niches on offer their number and the most
+  typed one with its CPC and currency (`Dirmoon.Phrases.kept_overview/2`).
+
+  Returns `%{band: :none | :some | :many | :no_niches, demand: integer, place: :city | :country | :world, skip_below: integer, many_from: integer, niches: integer, checked: integer, weak: integer, phrases: integer, top_phrase: %{phrase:, volume:, cpc:, currency:} | nil}`.
+  """
+  def answer(%Run{} = run, summaries) when is_list(summaries) do
+    place = judged_place(run, summaries)
+    on_offer_ids = for %{niche: niche} <- summaries, Niche.choosable?(niche), do: niche.id
+
+    %{kept: kept, most_typed: most_typed} = Phrases.kept_overview(run, %{place: place, niche_ids: on_offer_ids})
+
+    run_facts = Map.merge(cut_offs(place), %{place: place, phrases: kept, top_phrase: most_typed})
+
+    Answer.build(summaries, run_facts)
   end
 
   @doc """
   What the results screen shows of one of the run's Niches: its kept
-  Phrases, highest country Volume first, each with its country and city
+  Phrases, highest Volume in the place the run is judged on first (those
+  without one last), each with its Market (country or whole world) and city
   Volume, CPC, who holds its top 10 (nil when it wasn't checked) and the
-  site's Current Position and whether that makes it a Quick Win; the most
-  direct competitors found in one checked Phrase's top 10 (nil when none was
-  checked); the best Current Position of its Phrases (nil when none ranks);
+  site's Current Position and whether that makes it a Quick Win; the best
+  Current Position of its Phrases (nil when none ranks);
   how many of its Phrases are Quick Wins; Google's first page of each checked
-  Phrase, result by result (`Dirmoon.Competition.first_page/1`); and the
-  Niche's page, if it has one.
+  Phrase, result by result (`Dirmoon.Competition.first_page/1`); the
+  Niche's page, if it has one; and its `trend`, the monthly searches in the
+  place the run is judged on (`Dirmoon.Phrases.trend_for_niche/3`, empty
+  when no Phrase has monthly figures). `place` is that place when the caller
+  already knows it (a summary's `place`); otherwise it is asked
+  (`Dirmoon.Phrases.judged_place/1`).
 
-  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map]}], direct_competitors: integer | nil, best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil}`.
+  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map]}], best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil, trend: [%{year:, month:, volume:}]}`.
   """
-  def niche_detail(%Run{id: run_id} = run, %Niche{id: niche_id, run_id: run_id} = niche) do
+  def niche_detail(%Run{id: run_id} = run, %Niche{run_id: run_id} = niche),
+    do: niche_detail(run, niche, Phrases.judged_place(run))
+
+  def niche_detail(%Run{id: run_id} = run, %Niche{id: niche_id, run_id: run_id} = niche, place) do
     assessments = Competition.assessments_for_run(run)
     run_phrases = Phrases.list_for_run(run, %{niche_id: niche_id})
 
     %{
-      phrases: Enum.map(run_phrases, &phrase_detail(&1, assessments)),
+      phrases: run_phrases |> Enum.map(&phrase_detail(&1, assessments)) |> Enum.sort_by(&volume_rank(&1, place)),
       first_pages: first_pages(run_phrases, assessments),
-      direct_competitors: most_direct_competitors(run_phrases, assessments),
       best_position: best_position(run_phrases),
       quick_win_count: Enum.count(run_phrases, &Phrases.quick_win?(&1.current_position)),
-      page: Pages.page_for_niche(niche)
+      page: Pages.page_for_niche(niche),
+      trend: Phrases.trend_for_niche(run, niche_id, place)
     }
   end
 
   @doc """
-  What Step 7 scores each proposed Niche of the run on, from its kept
-  Phrases: `volume` and `cpc` from `Dirmoon.Phrases.market_totals_by_niche/1`
-  (0 and nil for a Niche without kept Phrases) and `weak_share` the share of blogs, forums and directories among all the
-  labelled top-10 results of their SERP Assessments
-  (`Dirmoon.Competition.weak_share/1`), nil when none was assessed.
-
-  Returns `[%{niche_id:, volume:, cpc: Decimal | nil, weak_share: float | nil}]` in position order.
+  The Demand below which a Niche of a run judged on `place` is a Skip
+  (`config :dirmoon, Dirmoon.Niches`; a whole-world run uses the country
+  cut-offs).
   """
-  def niche_aggregates(%Run{} = run) do
-    assessments = Competition.assessments_for_run(run)
-    market_totals = Phrases.market_totals_by_niche(run)
-
-    run
-    |> proposed_niche_ids()
-    |> Enum.map(fn niche_id ->
-      totals = Map.get(market_totals, niche_id, @empty_market_totals)
-
-      %{
-        niche_id: niche_id,
-        volume: totals.volume,
-        cpc: totals.cpc,
-        weak_share: pooled_weak_share(totals.keyword_ids, assessments)
-      }
-    end)
-  end
-
-  @doc """
-  Stores Step 7's Scores (`[%{niche_id:, score:, components:}]`) in one
-  statement. Only the run's own Niches are written.
-
-  Returns `{:ok, count}` with the number of Niches written.
-  """
-  def store_scores(%Run{id: run_id}, scores) when is_list(scores) do
-    {written, _rows} =
-      Niche
-      |> from(as: :niche)
-      |> join(
-        :inner,
-        [niche: niche],
-        score in fragment(
-          "SELECT * FROM unnest(?::bigint[], ?::numeric[], ?::jsonb[]) AS score(niche_id, score, components)",
-          type(^Enum.map(scores, & &1.niche_id), {:array, :id}),
-          type(^Enum.map(scores, & &1.score), {:array, :decimal}),
-          type(^Enum.map(scores, & &1.components), {:array, :map})
-        ),
-        as: :score,
-        on: score.niche_id == niche.id
-      )
-      |> where([niche: niche], niche.run_id == ^run_id)
-      |> update([score: score],
-        set: [score: score.score, score_components: score.components, updated_at: ^DateTime.utc_now(:second)]
-      )
-      |> Repo.update_all([])
-
-    {:ok, written}
+  def skip_cut_off(place) do
+    %{skip_below: skip_below} = cut_offs(place)
+    skip_below
   end
 
   @doc """
@@ -315,36 +312,42 @@ defmodule Dirmoon.Niches do
   defp write_page(run, %{niche: niche, page: nil}), do: Pages.create_for_niche(run, niche)
   defp write_page(_run, %{page: %Page{status: :failed} = failed_page}), do: Pages.restart_writing(failed_page)
 
-  defp proposed_niche_ids(%Run{id: run_id}) do
-    Niche
-    |> from(as: :niche)
-    |> where([niche: niche], niche.run_id == ^run_id and niche.status == ^:proposed)
-    |> order_by([niche: niche], asc: niche.position)
-    |> select([niche: niche], niche.id)
-    |> Repo.all()
-  end
-
-  defp pooled_weak_share(keyword_ids, assessments) do
-    keyword_ids
-    |> Enum.flat_map(fn keyword_id ->
-      case Map.fetch(assessments, keyword_id) do
-        {:ok, assessment} -> assessment.labels
-        :error -> []
-      end
-    end)
-    |> Competition.weak_share()
-  end
-
-  defp pooled_competition(keyword_ids, assessment_summaries) do
+  defp pooled_first_page(keyword_ids, assessment_summaries) do
     case assessments_of(keyword_ids, assessment_summaries) do
       [] ->
-        nil
+        %{competition: nil, verdict: nil, beatable_share: nil, counts: nil}
 
       assessed ->
         labels = Enum.flat_map(assessed, & &1.labels)
-        %{verdict: Competition.verdict(labels), holders: Competition.holders(labels)}
+        verdict = Competition.verdict(labels)
+
+        %{
+          competition: %{verdict: verdict, holders: Competition.holders(labels)},
+          verdict: verdict,
+          beatable_share: Competition.weak_share(labels),
+          counts: Competition.first_page_counts(labels)
+        }
     end
   end
+
+  defp judged_place(run, []), do: Phrases.judged_place(run)
+  defp judged_place(_run, [%{place: place} | _summaries]), do: place
+
+  defp cut_offs(:city) do
+    configured = Application.fetch_env!(:dirmoon, __MODULE__)
+    %{skip_below: Keyword.fetch!(configured, :city_skip_below), many_from: Keyword.fetch!(configured, :city_many_from)}
+  end
+
+  defp cut_offs(place) when place in [:country, :world] do
+    configured = Application.fetch_env!(:dirmoon, __MODULE__)
+    %{skip_below: Keyword.fetch!(configured, :skip_below), many_from: Keyword.fetch!(configured, :many_from)}
+  end
+
+  defp volume_rank(phrase, :city), do: volume_rank(phrase.city_volume)
+  defp volume_rank(phrase, place) when place in [:country, :world], do: volume_rank(phrase.volume)
+
+  defp volume_rank(nil), do: {1, 0}
+  defp volume_rank(volume), do: {0, -volume}
 
   defp assessments_of(keyword_ids, assessment_summaries) do
     keyword_ids
@@ -372,14 +375,6 @@ defmodule Dirmoon.Niches do
     for run_phrase <- run_phrases, assessment = Map.get(assessments, run_phrase.keyword_id) do
       %{id: run_phrase.id, phrase: run_phrase.phrase.phrase, results: Competition.first_page(assessment)}
     end
-  end
-
-  defp most_direct_competitors(run_phrases, assessment_summaries) do
-    run_phrases
-    |> Enum.map(& &1.keyword_id)
-    |> assessments_of(assessment_summaries)
-    |> Enum.map(&Competition.direct_competitor_count(&1.labels))
-    |> Enum.max(fn -> nil end)
   end
 
   defp best_position(run_phrases) do

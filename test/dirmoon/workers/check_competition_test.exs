@@ -2,16 +2,20 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
   use Dirmoon.DataCase, async: true
   use Oban.Testing, repo: Dirmoon.Repo
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Dirmoon.Competition.SerpAssessment
   alias Dirmoon.Competition.SerpSnapshot
+  alias Dirmoon.Niches
+  alias Dirmoon.Niches.Niche
   alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Research
   alias Dirmoon.Research.ApiRequest
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
   alias Dirmoon.Workers.CheckCompetition
+  alias Dirmoon.Workers.RecommendNiches
 
   test "the top 10 is fetched for the kept phrases with the highest country volume, up to the configured limit" do
     run = insert(:run, steps: build_run_steps())
@@ -322,7 +326,9 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
              "reused_snapshots" => 0,
              "weak" => 1,
              "medium" => 1,
-             "strong" => 1
+             "strong" => 1,
+             "rejected" => 0,
+             "rejected_phrases" => []
            }
   end
 
@@ -462,6 +468,44 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert %RunStep{output: %{"reused_snapshots" => 0}} = step(run, 5)
   end
 
+  test "a job a restart left executing that Lifeline put back runs the Step again without buying what the run stored" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    assessed = phrase_in_niche(run, niche, "hotel dla psów", 300)
+    bought = phrase_in_niche(run, niche, "hotel dla psa cena", 200)
+    bought_text = bought.phrase.phrase
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 2, fn _request -> serp_answer(serp_rows(["blog.example"])) end)
+
+    expect(Dirmoon.LLMMock, :structured, 2, fn
+      %{input: %{phrase: ^bought_text}} -> {:error, "LLM: timeout"}
+      request -> label_all(request, "blog")
+    end)
+
+    assert {:error, "LLM: timeout"} = perform_job(CheckCompetition, %{run_id: run.id})
+
+    %{run_id: run.id}
+    |> CheckCompetition.new()
+    |> Oban.insert!()
+    |> Ecto.Changeset.change(state: "available", attempt: 1)
+    |> Repo.update!()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 0, fn _request -> serp_answer([]) end)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn %{input: %{phrase: ^bought_text}} = request ->
+      label_all(request, "blog")
+    end)
+
+    assert %{success: 1} = Oban.drain_queue(queue: :pipeline)
+
+    assert %RunStep{status: :done, result: "2 of 2 searches checked"} = step(run, 5)
+    assert verdict(run, assessed) == :weak
+  end
+
+  test "a Step 5 job is stopped after 30 minutes; the Phrases it checked stay checked for the next attempt" do
+    assert CheckCompetition.timeout(%Oban.Job{}) == to_timeout(minute: 30)
+  end
+
   test "a top 10 the run bought is replayed from its ledger after it expired without storing a second snapshot" do
     run = insert(:run, steps: build_run_steps())
     run_phrase = phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)
@@ -521,7 +565,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert %RunStep{status: :skipped, result: "No searches to check"} = step(run, 5)
   end
 
-  test "for a new idea the current positions step is skipped and scoring is enqueued" do
+  test "for a new idea the current positions step is skipped and the recommendations step is enqueued" do
     run = insert(:run, mode: :new_idea, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :done, 4 => :done}))
     phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)
     expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn _request -> serp_answer([]) end)
@@ -529,7 +573,7 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     :ok = perform_job(CheckCompetition, %{run_id: run.id})
 
     assert %RunStep{status: :skipped} = step(run, 6)
-    assert_enqueued(worker: Dirmoon.Workers.ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
   end
 
   test "for an existing site the current positions step is enqueued" do
@@ -548,9 +592,254 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
     assert_enqueued(worker: Dirmoon.Workers.FetchCurrentPositions, args: %{run_id: run.id})
   end
 
+  test "a whole-world run reads Google's first page from its stored first-page country and stores it for that country" do
+    run = insert(:whole_world_run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    checked = phrase_in_niche(run, niche, "kayak rental", 900)
+    test_process = self()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn request ->
+      send(test_process, {:serp_request, request})
+      serp_answer(serp_rows(["blog.example.com"]))
+    end)
+
+    stub(Dirmoon.LLMMock, :structured, &label_all(&1, "blog"))
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert [request] = received_serp_requests()
+
+    assert request == %{
+             phrase: checked.phrase.phrase,
+             location_code: run.first_page_location_code,
+             language_code: run.language_code
+           }
+
+    assert Repo.get_by!(SerpSnapshot, keyword_id: checked.keyword_id, location_code: run.first_page_location_code)
+  end
+
+  test "a whole-world run reuses a fresh first page of its first-page country, as any run there would" do
+    run = insert(:whole_world_run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    checked = phrase_in_niche(run, niche, "kayak rental", 900)
+    snapshot = insert(:serp_snapshot, phrase: checked.phrase, location_code: run.first_page_location_code)
+
+    stub(Dirmoon.LLMMock, :structured, &label_all(&1, "blog"))
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert %SerpAssessment{serp_snapshot_id: snapshot_id, reused_snapshot: true} =
+             Repo.get_by!(SerpAssessment, run_id: run.id, keyword_id: checked.keyword_id)
+
+    assert snapshot_id == snapshot.id
+  end
+
+  test "a search whose first page can't be read is asked once, then left out of the research with the reason" do
+    run = insert(:run, city: "Gdańsk", city_location_code: 9_990_602, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    left_out = phrase_in_niche(run, niche, "fraza nie do sprawdzenia", 500)
+    checked = phrase_in_niche(run, niche, "fraza sprawdzona", 400)
+    left_out_text = left_out.phrase.phrase
+    test_process = self()
+    Research.subscribe(run)
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 2, fn
+      %{phrase: ^left_out_text} = request ->
+        send(test_process, {:serp_request, request})
+        service_error()
+
+      _request ->
+        serp_answer(serp_rows(["blog.example.pl"]))
+    end)
+
+    stub(Dirmoon.LLMMock, :structured, &label_all(&1, "blog"))
+
+    log = capture_log(fn -> assert :ok = perform_job(CheckCompetition, %{run_id: run.id}) end)
+
+    assert log =~
+             "Step 5 couldn't read Google's first page for run #{run.id}, phrase #{left_out.keyword_id}, " <>
+               "location 9990602: status 40101, DataForSEO: Internal SE Server Error.; the search is left out"
+
+    refute log =~ run.description
+
+    assert Enum.map(received_serp_requests(), & &1.location_code) == [9_990_602]
+
+    assert %RunPhrase{status: :rejected, cluster_id: nil, rejection_reason: reason} = Repo.reload!(left_out)
+    assert reason == "Google's first page couldn't be read for this search"
+    assert %RunPhrase{status: :kept} = Repo.reload!(checked)
+    refute Repo.get_by(SerpAssessment, run_id: run.id, keyword_id: left_out.keyword_id)
+    refute Repo.get_by(SerpSnapshot, keyword_id: left_out.keyword_id)
+    assert serp_top10_location_codes(run, left_out_text) == []
+    assert verdict(run, checked) == :weak
+
+    assert %RunStep{
+             status: :done,
+             result: "1 of 1 search checked, 1 search left out: Google's first page couldn't be read",
+             output: output
+           } = step(run, 5)
+
+    assert %{"checked" => 1, "total" => 1, "rejected" => 1, "rejected_phrases" => [rejected]} = output
+
+    assert rejected == %{
+             "phrase_id" => left_out.keyword_id,
+             "location_code" => 9_990_602,
+             "status_code" => 40_101,
+             "message" => "DataForSEO: Internal SE Server Error."
+           }
+
+    run_id = run.id
+    checked_id = checked.keyword_id
+    assert_received {:run_progress, ^run_id, %{step: 5, checked: 1, total: 2, keyword_id: ^checked_id}}
+  end
+
+  @tag :capture_log
+  test "a country run's searches left out are counted in the plural, each asked once at the country" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    first_left_out = phrase_in_niche(run, niche, "pierwsza fraza nie do sprawdzenia", 500)
+    second_left_out = phrase_in_niche(run, niche, "druga fraza nie do sprawdzenia", 400)
+    phrase_in_niche(run, niche, "fraza sprawdzona", 300)
+    left_out_texts = [first_left_out.phrase.phrase, second_left_out.phrase.phrase]
+    test_process = self()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 3, fn %{phrase: phrase} = request ->
+      send(test_process, {:serp_request, request})
+      if phrase in left_out_texts, do: service_error(), else: serp_answer([])
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert Enum.all?(received_serp_requests(), &(&1.location_code == run.location_code))
+
+    assert %RunStep{
+             result: "1 of 1 search checked, 2 searches left out: Google's first page couldn't be read",
+             output: output
+           } = step(run, 5)
+
+    assert Enum.map(output["rejected_phrases"], & &1["phrase_id"]) ==
+             [first_left_out.keyword_id, second_left_out.keyword_id]
+
+    assert Enum.map([first_left_out, second_left_out], &Repo.reload!(&1).status) == [:rejected, :rejected]
+  end
+
+  @tag :capture_log
+  test "when no search at all can be checked the step fails with the service's message and leaves out nothing" do
+    run = insert(:run, city: "Gdańsk", city_location_code: 9_990_603, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    first = phrase_in_niche(run, niche, "pierwsza fraza", 500)
+    second = phrase_in_niche(run, niche, "druga fraza", 400)
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 2, fn _request -> service_error() end)
+
+    assert {:cancel, "DataForSEO: Internal SE Server Error."} =
+             perform_job(CheckCompetition, %{run_id: run.id}, attempt: 3)
+
+    assert %RunStep{status: :failed, error: "DataForSEO: Internal SE Server Error."} = step(run, 5)
+    assert Repo.reload!(run).status == :failed
+
+    niche_id = niche.id
+
+    assert [%RunPhrase{status: :kept, cluster_id: ^niche_id}, %RunPhrase{status: :kept, cluster_id: ^niche_id}] =
+             Enum.map([first, second], &Repo.reload!/1)
+  end
+
+  @tag :capture_log
+  test "a search checked by an earlier attempt counts as checked, so the step finishes and leaves out the rest" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    assessed = phrase_in_niche(run, niche, "fraza sprawdzona wcześniej", 500)
+    left_out = phrase_in_niche(run, niche, "fraza nie do sprawdzenia", 400)
+    insert(:serp_assessment, run: run, phrase: assessed.phrase, verdict: :weak)
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn _request -> service_error() end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert %RunStep{
+             status: :done,
+             result: "1 of 1 search checked, 1 search left out: Google's first page couldn't be read",
+             output: output
+           } = step(run, 5)
+
+    assert [%{"phrase_id" => phrase_id}] = output["rejected_phrases"]
+    assert phrase_id == left_out.keyword_id
+    assert Repo.reload!(left_out).status == :rejected
+  end
+
+  test "a refusal of the account fails the step at once, without asking for any other search" do
+    run = insert(:run, city: "Gdańsk", city_location_code: 9_990_604, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    refused = phrase_in_niche(run, niche, "fraza odmówiona", 500)
+    phrase_in_niche(run, niche, "fraza niesprawdzana", 400)
+    test_process = self()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn request ->
+      send(test_process, {:serp_request, request})
+      {:error, "DataForSEO: Insufficient Funds."}
+    end)
+
+    assert {:cancel, "DataForSEO: Insufficient Funds."} = perform_job(CheckCompetition, %{run_id: run.id}, attempt: 3)
+
+    assert [%{location_code: 9_990_604}] = received_serp_requests()
+    assert %RunStep{status: :failed, error: "DataForSEO: Insufficient Funds."} = step(run, 5)
+    assert Repo.reload!(refused).status == :kept
+  end
+
+  @tag :capture_log
+  test "a search left out is never asked for again: not on resume, nor when the step runs again" do
+    run = insert(:run, steps: build_run_steps())
+    niche = insert(:niche, run: run)
+    left_out = phrase_in_niche(run, niche, "fraza nie do sprawdzenia", 500)
+    checked = phrase_in_niche(run, niche, "fraza sprawdzona", 400)
+    left_out_text = left_out.phrase.phrase
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 2, fn
+      %{phrase: ^left_out_text} -> service_error()
+      _request -> serp_answer([])
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 0, fn _request -> serp_answer([]) end)
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    run |> step(5) |> RunStep.reset_changeset() |> Repo.update!()
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert verdict(run, checked) == :weak
+    assert %RunStep{status: :done, result: "1 of 1 search checked", output: %{"rejected" => 0}} = step(run, 5)
+  end
+
+  @tag :capture_log
+  test "a search left out no longer counts in its Niche, and a Niche left with none is no longer listed nor counted" do
+    run = insert(:run, mode: :new_idea, steps: build_run_steps(%{1 => :done, 2 => :done, 3 => :done, 4 => :done}))
+    emptied_niche = insert(:niche, run: run)
+    kept_niche = insert(:niche, run: run)
+    left_out = phrase_in_niche(run, emptied_niche, "fraza nie do sprawdzenia", 9000)
+    second_left_out = phrase_in_niche(run, kept_niche, "druga fraza nie do sprawdzenia", 8000)
+    checked = phrase_in_niche(run, kept_niche, "fraza sprawdzona", 4000)
+    left_out_texts = [left_out.phrase.phrase, second_left_out.phrase.phrase]
+
+    stub(Dirmoon.DataForSEOMock, :serp_top10, fn %{phrase: phrase} ->
+      if phrase in left_out_texts, do: service_error(), else: serp_answer([])
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+    assert :ok = perform_job(RecommendNiches, %{run_id: run.id})
+
+    assert [%{niche: %{id: kept_niche_id}, demand: 4000, recommendation: :go}] = summaries = Niches.list_summaries(run)
+    assert kept_niche_id == kept_niche.id
+    assert Repo.get(Niche, emptied_niche.id)
+
+    assert %{phrases: 1, niches: 1, top_phrase: %{phrase: top_phrase}} = Niches.answer(run, summaries)
+    assert top_phrase == checked.phrase.phrase
+
+    assert %RunStep{status: :done, output: %{"niches" => 1, "go" => 1, "harder" => 0, "skip" => 0}} = step(run, 7)
+  end
+
   defp phrase_in_niche(run, niche, text, search_volume) do
     phrase = insert(:phrase, phrase: unique_phrase_text(text))
-    insert(:metrics, phrase: phrase, location_code: run.location_code, search_volume: search_volume)
+    insert(:metrics, phrase: phrase, location_code: Run.market_location_code(run), search_volume: search_volume)
     insert(:run_phrase, run: run, phrase: phrase, niche: niche)
   end
 
@@ -575,6 +864,18 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
   end
 
   defp serp_answer(rows), do: {:ok, %{rows: rows, raw: %{"tasks" => []}, cost: Decimal.new("0.002")}}
+
+  defp service_error,
+    do: {:error, {:service_error, %{status_code: 40_101, message: "DataForSEO: Internal SE Server Error."}}}
+
+  defp serp_top10_location_codes(run, phrase_text) do
+    ApiRequest
+    |> from(as: :api_request)
+    |> where([api_request: api_request], api_request.run_id == ^run.id and api_request.operation == "serp_top10")
+    |> Repo.all()
+    |> Enum.filter(&(&1.request["phrase"] == phrase_text))
+    |> Enum.map(& &1.request["location_code"])
+  end
 
   defp label_all(%{input: %{results: results}}, page_type) do
     results

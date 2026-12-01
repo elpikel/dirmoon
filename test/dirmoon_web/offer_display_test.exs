@@ -36,24 +36,16 @@ defmodule DirmoonWeb.OfferDisplayTest do
              "1 research a month. A research you don't use in a month doesn't carry over."
   end
 
-  test "a research includes up to its caps of briefs and competitor price checks, and the site scan" do
+  test "a research includes up to its cap of competitor price checks, and nothing about briefs" do
     offer = offer(%{briefs_per_research: 5, price_checks_per_research: 4})
 
-    assert OfferDisplay.research_includes(offer) == [
-             "Up to 5 briefs: the plan and the text for one page each",
-             "Up to 4 competitor price checks",
-             "For an existing site, a scan of your site"
-           ]
+    assert OfferDisplay.research_includes(offer) == ["Up to 4 competitor price checks"]
   end
 
-  test "caps of one brief and one price check are said in the singular" do
+  test "a cap of one price check is said in the singular" do
     offer = offer(%{briefs_per_research: 1, price_checks_per_research: 1})
 
-    assert OfferDisplay.research_includes(offer) == [
-             "Up to 1 brief: the plan and the text for one page",
-             "Up to 1 competitor price check",
-             "For an existing site, a scan of your site"
-           ]
+    assert OfferDisplay.research_includes(offer) == ["Up to 1 competitor price check"]
   end
 
   defp offer(overrides) do

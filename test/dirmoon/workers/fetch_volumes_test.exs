@@ -333,6 +333,62 @@ defmodule Dirmoon.Workers.FetchVolumesTest do
     assert %RunStep{status: :done} = step(run, 3)
   end
 
+  test "a whole-world run asks for volumes without a location and stores them as worldwide metrics" do
+    run = insert(:whole_world_run, steps: build_run_steps(%{1 => :done, 2 => :done}))
+    phrase = kept_phrase(run, "kayak rental")
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn request ->
+      assert request == %{phrases: [phrase.phrase], language_code: "en"}
+      volumes([row(phrase.phrase, 700)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: run.id})
+
+    world_location_code = Dirmoon.Markets.world_location_code()
+
+    assert %Metrics{search_volume: 700} =
+             Repo.get_by!(Metrics, keyword_id: phrase.id, location_code: world_location_code)
+
+    assert %RunStep{status: :done, result: "Worldwide, the last 12 months"} = step(run, 3)
+  end
+
+  test "a second whole-world run reuses the worldwide metrics the first one bought" do
+    first = insert(:whole_world_run, steps: build_run_steps(%{1 => :done, 2 => :done}))
+    second = insert(:whole_world_run, steps: build_run_steps(%{1 => :done, 2 => :done}))
+    phrase = kept_phrase(first, "kayak rental")
+    insert(:run_phrase, run: second, phrase: phrase)
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn _request -> volumes([row(phrase.phrase, 700)]) end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: first.id})
+    assert :ok = perform_job(FetchVolumes, %{run_id: second.id})
+
+    assert %RunStep{output: %{"country" => %{"requested" => 0, "reused" => 1}}} = step(second, 3)
+    refute Repo.get_by(ApiRequest, run_id: second.id)
+  end
+
+  test "worldwide metrics are not a country's: a country run still buys its own" do
+    whole_world = insert(:whole_world_run, steps: build_run_steps(%{1 => :done, 2 => :done}))
+    country = volumes_run(%{language_code: "en", language_name: "English"})
+    phrase = kept_phrase(whole_world, "kayak rental")
+    insert(:run_phrase, run: country, phrase: phrase)
+    insert(:metrics, phrase: phrase, location_code: Dirmoon.Markets.world_location_code())
+
+    expect(Dirmoon.DataForSEOMock, :search_volumes, 1, fn request ->
+      assert request.location_code == country.location_code
+      volumes([row(phrase.phrase, 70)])
+    end)
+
+    assert :ok = perform_job(FetchVolumes, %{run_id: country.id})
+
+    assert %Metrics{search_volume: 70} =
+             Repo.get_by!(Metrics, keyword_id: phrase.id, location_code: country.location_code)
+  end
+
+  test "a Step 3 job is stopped after 20 minutes; the batches it bought stay in the ledger" do
+    assert FetchVolumes.timeout(%Oban.Job{}) == to_timeout(minute: 20)
+  end
+
   defp volumes_run(attrs \\ %{}) do
     insert(:run, Map.merge(%{steps: build_run_steps(%{1 => :done, 2 => :done})}, attrs))
   end

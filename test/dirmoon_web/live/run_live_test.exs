@@ -6,12 +6,18 @@ defmodule DirmoonWeb.RunLiveTest do
 
   alias Dirmoon.Repo
   alias Dirmoon.Research
+  alias Dirmoon.Research.ApiRequest
+  alias Dirmoon.Research.Ledger
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
   alias Dirmoon.SiteScans
+  alias Dirmoon.Workers.CheckCompetition
   alias Dirmoon.Workers.ExpandPhrases
+  alias Dirmoon.Workers.FailOrphanedWork
 
-  test "the eight Steps show with their number, name, result and status", %{conn: conn} do
+  @brief_word ~r/\bbriefs?\b/i
+
+  test "the seven Steps show with their number, name, result and status, and Step 8 is not shown", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
 
     steps =
@@ -30,15 +36,12 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(view, "#step-5-status", "In progress")
     assert has_element?(view, "#step-6-status", "Skipped")
     assert has_element?(view, "#step-7-status", "Waiting")
-    assert has_element?(view, "#step-8", "08")
-    assert has_element?(view, "#step-8", "Brief")
-    refute has_element?(view, "#step-8", "content")
-    assert has_element?(view, "#step-8", "After you choose a topic")
-    assert has_element?(view, "#run-steps > li:last-child#step-8")
+    assert has_element?(view, "#run-steps > li:last-child#step-7")
+    refute has_element?(view, "#step-8")
     refute has_element?(view, "#step-9")
   end
 
-  test "before they run, the eight Steps say in plain words what each one does", %{conn: conn} do
+  test "before they run, the seven Steps say in plain words what each one does", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, status: :stopped, steps: build_run_steps(%{}))
 
@@ -52,9 +55,8 @@ defmodule DirmoonWeb.RunLiveTest do
       {"Topics", "I leave out searches that aren't about the business and sort the rest by what customers want"},
       {"Google's first page", "Who is on Google's first page for the searches people type most"},
       {"Where your site shows up", "Where your site already shows up on Google"},
-      {"Rating",
-       "I rate each topic out of 10: how often people search, the ad click price and how easy it is to get onto Google's first page"},
-      {"Brief", "After you choose a topic, I write the plan and the text for one page about it"}
+      {"Which topics to go for",
+       "I sort the topics into ones to go for, harder ones and ones to skip, by how often people search and how easy it is to get onto Google's first page"}
     ]
 
     for {{name, description}, number} <- Enum.with_index(steps, 1) do
@@ -65,12 +67,12 @@ defmodule DirmoonWeb.RunLiveTest do
 
   test "a queued Step shows as waiting", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    statuses = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :queued)
+    statuses = 1..6 |> Map.new(&{&1, :done}) |> Map.put(7, :queued)
     run = insert(:run, account: scope.account, status: :running, steps: build_run_steps(statuses))
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#step-8-status", "Waiting")
+    assert has_element?(view, "#step-7-status", "Waiting")
   end
 
   test "a Step that finishes while the screen is open updates its row without a reload", %{conn: conn} do
@@ -197,29 +199,27 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(
              view,
              "#run-status-line",
-             "I'm checking who is on Google's first page for the searches people type most. After step 7 you choose a topic."
+             "I'm checking who is on Google's first page for the searches people type most. When I'm done, you'll see the answer and which topic is your best chance."
            )
+
+    refute has_element?(view, "#run-status-line", ~r/step \d/i)
   end
 
-  test "the API Cost shows what the run's recorded requests cost so far", %{conn: conn} do
+  test "the run screen shows no cost while the run records what its paid requests cost", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :running}))
-    insert(:api_request, run: run, cost: Decimal.new("0.075"))
-    insert(:api_request, run: run, cost: Decimal.new("0.0025"))
-    insert(:api_request, cost: Decimal.new("3"))
+    paid_request = %{service: "data_for_seo", operation: "search_volume", request: %{"keywords" => ["rowery cargo"]}}
 
-    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+    {:ok, view, html} = live(conn, ~p"/app/runs/#{run}")
+    {:ok, _response} = Ledger.fetch(run, paid_request, fn -> {:ok, %{"items" => []}, 0.05} end)
+    send(view.pid, {:run_updated, run.id})
 
-    assert has_element?(view, "#run-cost", "API cost: $0.08")
-  end
-
-  test "a run with no recorded requests costs zero dollars", %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :running}))
-
-    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
-
-    assert has_element?(view, "#run-cost", "API cost: $0.00")
+    assert [%ApiRequest{cost: cost}] = Repo.all_by(ApiRequest, run_id: run.id)
+    assert Decimal.equal?(cost, Decimal.new("0.05"))
+    assert Decimal.equal?(Research.run_cost(run), Decimal.new("0.05"))
+    refute has_element?(view, "#run-cost")
+    refute html =~ ~r/cost|\$/i
+    refute render(view) =~ ~r/cost|\$/i
   end
 
   test "clicking stop stops the run and offers to resume it", %{conn: conn} do
@@ -254,7 +254,7 @@ defmodule DirmoonWeb.RunLiveTest do
     run = insert(:run, account: scope.account, steps: build_run_steps(statuses))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    finish_step(run, 7, "Niches scored")
+    finish_step(run, 7, "3 topics: 1 to go for, 1 harder, 1 to skip")
     run |> Ecto.Changeset.change(status: :awaiting_choice) |> Repo.update!()
     Research.broadcast_run_updated(run)
 
@@ -273,8 +273,10 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(
              view,
              "#run-status-line",
-             "The topics are rated. Choose one and I'll write a brief for it: the plan and the text for one page."
+             "The answer is ready. Open the results."
            )
+
+    assert has_element?(view, "#run-detail #run-done", "The research is done.")
 
     refute has_element?(view, "#stop-run")
     refute has_element?(view, "#resume-run")
@@ -298,6 +300,34 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(view, "#run-status-line", "Step 2 failed: No DataForSEO credentials.")
   end
 
+  test "a Step whose job a restart lost shows as failed with a plain reason, and resume runs it again", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    steps = 1..4 |> Map.new(&{&1, :done}) |> Map.put(5, :running) |> build_run_steps()
+    run = insert(:run, account: scope.account, steps: steps)
+
+    %{run_id: run.id}
+    |> CheckCompetition.new()
+    |> Oban.insert!()
+    |> Ecto.Changeset.change(state: "discarded", attempt: 3)
+    |> Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+    assert has_element?(view, "#stop-run")
+
+    assert :ok = perform_job(FailOrphanedWork, %{})
+
+    reason = "The research was interrupted and couldn't finish this step. Try again."
+    assert has_element?(view, "#step-5-status", "Failed")
+    assert has_element?(view, "#step-5-error", reason)
+    assert has_element?(view, "#run-failure-reason", reason)
+
+    view |> element("#resume-run") |> render_click()
+
+    assert_enqueued(worker: CheckCompetition, args: %{run_id: run.id}, state: "available")
+    assert %{success: 1} = Oban.drain_queue(queue: :pipeline)
+    assert %RunStep{status: :skipped, result: "No searches to check"} = Repo.get_by!(RunStep, run_id: run.id, number: 5)
+  end
+
   test "the phrases so far link to the run's results", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(running_step(5)))
@@ -305,6 +335,21 @@ defmodule DirmoonWeb.RunLiveTest do
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
     assert has_element?(view, "#show-phrases[href='/app/runs/#{run.id}/results']", "Show searches so far")
+  end
+
+  test "the top bar of a whole-world run says Whole world", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    run =
+      insert(:whole_world_run,
+        account: scope.account,
+        description: "Kayak rental. Guided trips.",
+        steps: build_run_steps(%{1 => :running})
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    assert has_element?(view, "#app-context", "/ Kayak rental · Whole world")
   end
 
   test "the top bar names the run's description, country and city, with no hero on the screen", %{conn: conn} do
@@ -320,7 +365,7 @@ defmodule DirmoonWeb.RunLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#app-context", "/ Wypożyczalnia rowerów cargo · Poland · Toruń")
+    assert has_element?(view, "#app-context", "/ Wypożyczalnia rowerów cargo · Toruń, Poland")
     assert has_element?(view, "#app-note", "New idea")
     assert has_element?(view, "#app-nav #nav-runs[aria-current=page]")
     assert has_element?(view, "#app-main #run #run-steps")
@@ -395,16 +440,72 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(view, "#run-detail", "Working on the research")
   end
 
-  test "a run whose Brief is written awaits a choice and offers the results", %{conn: conn} do
+  test "a stored run whose Brief is written reads as done, without Step 8, and offers the results", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     steps = build_run_steps(Map.new(1..8, &{&1, :done}))
+    run = insert(:run, account: scope.account, status: :awaiting_choice, steps: steps)
+    insert(:page, run: run, niche: insert(:niche, run: run), status: :ready)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-8")
+    assert has_element?(view, "#run-detail #run-done", "The research is done.")
+    assert has_element?(view, "#run-detail #see-results[href='/app/runs/#{run.id}/results']")
+    refute has_element?(view, "a[href^='/app/pages']")
+  end
+
+  test "a stored run writing its Brief in Step 8 opens without Step 8 and says it works on the research", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    steps = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :running) |> build_run_steps()
+    run = insert(:run, account: scope.account, status: :running, steps: steps)
+    insert(:page, run: run, niche: insert(:niche, run: run), status: :writing, brief: nil)
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-8")
+    assert has_element?(view, "#run-status-line", "I'm working on the research.")
+    assert has_element?(view, "#run-detail", "Working on the research")
+  end
+
+  test "a stored run whose Step 8 failed opens without Step 8 and can be resumed", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    steps = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :failed) |> build_run_steps()
+    run = insert(:run, account: scope.account, status: :failed, steps: steps)
+
+    insert(:page,
+      run: run,
+      niche: insert(:niche, run: run),
+      status: :failed,
+      brief: nil,
+      error: "The model did not answer"
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+    refute has_element?(view, "#step-8")
+    assert has_element?(view, "#run-status-line", "The research failed.")
+    assert has_element?(view, "#resume-run")
+  end
+
+  test "a run whose Step 7 stored the old rating output still opens with its result line and a way to the results", %{
+    conn: conn
+  } do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    old_output = %{"niches" => 2, "worth" => 1, "weights" => %{"volume" => 0.4, "cpc" => 0.3, "weakness" => 0.3}}
+
+    steps =
+      1..7
+      |> Map.new(&{&1, :done})
+      |> build_run_steps(%{7 => old_output})
+      |> Enum.map(&put_result(&1, 7, "2 topics rated, 1 worth going after"))
+
     run = insert(:run, account: scope.account, status: :awaiting_choice, steps: steps)
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    assert has_element?(view, "#step-8-status", "Done")
-    assert has_element?(view, "#run-detail", "The topics are rated.")
+    assert has_element?(view, "#step-7", "2 topics rated, 1 worth going after")
     assert has_element?(view, "#run-detail #see-results[href='/app/runs/#{run.id}/results']")
+    refute has_element?(view, "#run-steps", "out of 10")
   end
 
   test "a run stopped after its last chained Step offers to finish the research", %{conn: conn} do
@@ -466,6 +567,26 @@ defmodule DirmoonWeb.RunLiveTest do
 
     assert {"/app/runs", %{"error" => "Research not found"}} = assert_redirect(view)
   end
+
+  test "the run screen never says brief, page plan or choose, when done or while a stored Step 8 runs", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    awaiting =
+      insert(:run, account: scope.account, status: :awaiting_choice, steps: build_run_steps(Map.new(1..7, &{&1, :done})))
+
+    writing_steps = 1..7 |> Map.new(&{&1, :done}) |> Map.put(8, :running) |> build_run_steps()
+    writing = insert(:run, account: scope.account, status: :running, steps: writing_steps)
+
+    for run <- [awaiting, writing] do
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
+
+      refute visible_text(view) =~ @brief_word
+      refute visible_text(view) =~ ~r/page plans?|choose/i
+      refute page_title(view) =~ @brief_word
+    end
+  end
+
+  defp visible_text(view), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
 
   defp running_step(number) do
     1..(number - 1)

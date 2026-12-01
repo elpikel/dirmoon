@@ -1,15 +1,14 @@
 defmodule DirmoonWeb.RunsLive do
   @moduledoc """
-  The runs list, "Results" (`/app/runs`): the Account's Research Runs, newest
-  first, each with its description, Mode, location, status, date and API
-  Cost, linking to the run or, once its results are ready
-  (`Run.results_ready?/1`), to them. With
+  The runs list, "My researches" (`/app/runs`): the Account's Research Runs, newest
+  first, each with its description, Mode, location, status and date, linking
+  to the run or, once its results are ready (`Run.results_ready?/1`), to
+  them. With
   no runs it invites the User to start one. The rows fill the app shell's
   working area.
   """
   use DirmoonWeb, :live_view
 
-  alias Dirmoon.Format
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunsStatusLine
@@ -28,7 +27,7 @@ defmodule DirmoonWeb.RunsLive do
     >
       <:status><span id="runs-status-line">{@status_line}</span></:status>
       <section id="runs-screen" class="flex grow flex-col">
-        <h1 class="sr-only">Results</h1>
+        <h1 class="sr-only">My researches</h1>
         <ul id="runs" phx-update="stream" class="m-0 flex list-none flex-col p-0">
           <li id="runs-empty" class="hidden px-5 py-12 only:block">
             <div class="flex flex-col items-center gap-4 text-center">
@@ -67,7 +66,6 @@ defmodule DirmoonWeb.RunsLive do
               <span class="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-mono text-[11px] text-on-app-muted">
                 <.run_status id={"#{dom_id}-status"} status={row.status} label={row.status_label} />
                 <span>{row.date}</span>
-                <span id={"#{dom_id}-cost"}>API cost: {row.cost}</span>
               </span>
               <.icon
                 name="hero-chevron-right-mini"
@@ -83,23 +81,21 @@ defmodule DirmoonWeb.RunsLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    runs = Research.list_runs(socket.assigns.current_scope)
-    costs = Research.run_costs(runs)
-    rows = Enum.map(runs, &row(&1, costs))
+    %{current_scope: scope} = socket.assigns
+    runs = Research.list_runs(scope)
+    rows = Enum.map(runs, &row/1)
 
     {:ok,
      socket
      |> assign(
-       page_title: "Results",
+       page_title: "My researches",
        status_line: RunsStatusLine.sentence(runs),
        count_note: RunsStatusLine.count(runs)
      )
      |> stream(:runs, rows)}
   end
 
-  defp row(%Run{id: run_id} = run, costs) do
-    cost = Map.fetch!(costs, run_id)
-
+  defp row(%Run{} = run) do
     %{
       id: run.id,
       short_description: RunDisplay.short_description(run.description),
@@ -109,7 +105,6 @@ defmodule DirmoonWeb.RunsLive do
       status: run.status,
       status_label: RunDisplay.status_label(run.status),
       date: RunDisplay.date(run),
-      cost: Format.usd(cost),
       path: RunDisplay.path(run)
     }
   end

@@ -26,6 +26,7 @@ defmodule DirmoonWeb.SiteScanLive do
   alias Dirmoon.SiteScans.SiteScan
   alias Dirmoon.WebPage.HostName
   alias Dirmoon.WebPage.WebAddress
+  alias DirmoonWeb.Results.Paths
   alias DirmoonWeb.RunDisplay
   alias DirmoonWeb.SiteScanAdvice
 
@@ -74,7 +75,7 @@ defmodule DirmoonWeb.SiteScanLive do
         <div :if={is_nil(@scan)} id="site-scan-empty" class="flex max-w-[640px] flex-col gap-2">
           <h1 class="m-0 text-[22px] leading-snug font-bold">This research has no site.</h1>
           <p class="m-0 text-[15px] leading-normal text-on-app-2">
-            I read and check a site only for research about a business that already has one. Start a new research with your site's address to see what I find on it.
+            {@status_line}
           </p>
         </div>
 
@@ -263,12 +264,12 @@ defmodule DirmoonWeb.SiteScanLive do
       <ul class="m-0 flex list-none flex-col gap-2.5 p-0">
         <li :for={niche <- @niches} data-part="niche" class="flex min-w-0 flex-col gap-0.5">
           <.link
-            navigate={~p"/app/runs/#{@run}/results?#{[view: "niches", niche: niche.id]}"}
+            navigate={Paths.niche(@run, niche.id)}
             class="font-medium break-words text-on-app underline decoration-app-line-strong underline-offset-2 hover:decoration-accent"
           >
             {niche.name}
           </.link>
-          <span :if={niche.volume} class="text-xs text-on-app-muted">{niche.volume}</span>
+          <span :if={niche.demand} class="text-xs text-on-app-muted">{niche.demand}</span>
           <.page_links :if={niche.pages != []} pages={niche.pages} />
         </li>
       </ul>
@@ -362,12 +363,12 @@ defmodule DirmoonWeb.SiteScanLive do
       status_line: SiteScanAdvice.status_line(%{scan: scan, domain: HostName.to_unicode(run.domain), findings: findings}),
       progress_line: scan && SiteScanAdvice.progress_line(scan, HostName.to_unicode(run.domain)),
       level_counts: Enum.frequencies_by(findings, & &1.level),
-      questions: Enum.map(SiteScanAdvice.questions_in_screen_order(), &question_section(&1, shown))
+      questions: shown |> SiteScanAdvice.findings_by_question() |> Enum.map(&question_section/1)
     )
   end
 
-  defp question_section(question, shown) do
-    {fine, to_show} = shown |> Enum.filter(&(&1.question == question)) |> Enum.split_with(&(&1.level == :good))
+  defp question_section(%{question: question, findings: findings}) do
+    {fine, to_show} = Enum.split_with(findings, &(&1.level == :good))
     %{question: question, heading: SiteScanAdvice.question(question), to_show: to_show, fine: fine}
   end
 
@@ -403,7 +404,7 @@ defmodule DirmoonWeb.SiteScanLive do
   defp finding_items(%Finding{figures: %{niches: [_one | _more] = niches} = figures}) do
     items =
       for %{name: name} = niche when is_binary(name) <- niches do
-        %{id: niche.id, name: name, volume: typed(niche[:volume]), pages: page_items(niche[:pages])}
+        %{id: niche.id, name: name, demand: typed(niche[:demand]), pages: page_items(niche[:pages])}
       end
 
     {{:niches, items}, total(figures[:niche_count], items)}
@@ -437,8 +438,8 @@ defmodule DirmoonWeb.SiteScanLive do
 
   defp page_items(_not_a_list), do: []
 
-  defp typed(volume) when is_integer(volume),
-    do: "typed #{Format.integer(volume)} #{Format.plural(volume, @time_forms)} a month"
+  defp typed(demand) when is_integer(demand),
+    do: "typed #{Format.integer(demand)} #{Format.plural(demand, @time_forms)} a month"
 
   defp typed(nil), do: nil
 

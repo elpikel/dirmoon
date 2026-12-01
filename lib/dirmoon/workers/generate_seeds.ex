@@ -9,4 +9,7 @@ defmodule Dirmoon.Workers.GenerateSeeds do
 
   @impl Oban.Worker
   def perform(job), do: StepRunner.run(job, 1, &Seeds.generate/1)
+
+  @impl Oban.Worker
+  def timeout(_job), do: to_timeout(minute: 10)
 end

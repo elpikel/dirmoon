@@ -11,7 +11,7 @@ defmodule Dirmoon.Research.PipelineTest do
   alias Dirmoon.Research.RunStep
   alias Dirmoon.Workers.FetchCurrentPositions
   alias Dirmoon.Workers.FetchVolumes
-  alias Dirmoon.Workers.ScoreNiches
+  alias Dirmoon.Workers.RecommendNiches
   alias Dirmoon.Workers.WriteBrief
 
   test "advancing enqueues the next waiting Step" do
@@ -52,7 +52,7 @@ defmodule Dirmoon.Research.PipelineTest do
 
     :ok = Pipeline.advance(run)
 
-    assert_enqueued(worker: ScoreNiches, args: %{run_id: run.id})
+    assert_enqueued(worker: RecommendNiches, args: %{run_id: run.id})
     refute_enqueued(worker: FetchCurrentPositions)
   end
 

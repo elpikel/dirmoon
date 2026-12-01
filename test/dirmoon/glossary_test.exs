@@ -81,8 +81,13 @@ defmodule Dirmoon.GlossaryTest do
     %{word: "task", names: ~w(tasks task unknown_llm_task)},
     # The HTTP verb.
     %{word: "post", names: ~w(post post_task)},
-    # Oban jobs that run the Steps.
-    %{word: "job", names: ~w(job step_job insert_step_job stop_and_cancel_jobs cancellable_job_states)},
+    # Oban jobs: those that run the Steps, a Site Scan and a Price Check, and
+    # the orphan sweep's look-up of the ones still to run (`Dirmoon.LiveJobs`).
+    %{
+      word: "job",
+      names:
+        ~w(job step_job insert_step_job stop_and_cancel_jobs cancellable_job_states Dirmoon.LiveJobs step_job_live? scan_job_live? check_job_live? cancel_scan_jobs)
+    },
     # Phoenix's flash group component.
     %{word: "group", names: ~w(flash_group)},
     # The landing page's pricing section: what dirmoon charges, not a Price Check.

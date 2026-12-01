@@ -438,6 +438,10 @@ defmodule Dirmoon.Workers.MatchSitePagesTest do
     refute_enqueued(worker: MatchSitePages)
   end
 
+  test "a matching job is stopped after 10 minutes, twice its one LLM request at most" do
+    assert MatchSitePages.timeout(%Oban.Job{}) == to_timeout(minute: 10)
+  end
+
   defp done_scan(options \\ []) do
     steps = Keyword.get(options, :steps, build_run_steps(Map.new(1..6, &{&1, :done})))
 

@@ -139,6 +139,10 @@ defmodule Dirmoon.Workers.SendWelcomeEmailTest do
     assert deliveries_of(user) == []
   end
 
+  test "a Welcome Email job is stopped after a minute" do
+    assert SendWelcomeEmail.timeout(%Oban.Job{}) == to_timeout(minute: 1)
+  end
+
   defp args(user, kind) do
     %{
       "user_id" => user.id,

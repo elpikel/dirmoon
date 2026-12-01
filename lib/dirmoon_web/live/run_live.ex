@@ -1,18 +1,16 @@
 defmodule DirmoonWeb.RunLive do
   @moduledoc """
   Screen 2, Research in progress (`/app/runs/:id`), in the app shell: the
-  run's eight Steps on the left, the running Step's detail on the right with
+  run's seven Steps on the left (Step 8, the Brief, is never shown), the running Step's detail on the right with
   the actions at its bottom, the status sentence in the status row, stop
-  and resume, and the API Cost so far. Updates live from the run's PubSub
-  topic and goes to the results once Step 7 finishes. An Existing Site
-  run also says in one line where its Site Scan stands, with a link to
-  "Your site" (`DirmoonWeb.SiteScanLive`), updated from the scan's topic. See
+  and resume. Updates live from the run's PubSub topic and goes to the
+  results once Step 7 finishes. An Existing Site run also says in one line
+  where its Site Scan stands, with a link to "Your site" (`DirmoonWeb.SiteScanLive`), updated from the scan's topic. See
   `docs/design/README.md` section 8.3 and `docs/design/reference/run.html`.
   """
   use DirmoonWeb, :live_view
 
   alias Dirmoon.Competition
-  alias Dirmoon.Format
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
   alias Dirmoon.Research.RunStep
@@ -34,10 +32,9 @@ defmodule DirmoonWeb.RunLive do
     filter_and_group: "I leave out searches that aren't about the business and sort the rest by what customers want",
     competition: "Who is on Google's first page for the searches people type most",
     current_positions: "Where your site already shows up on Google",
-    scoring:
-      "I rate each topic out of 10: how often people search, the ad click price " <>
-        "and how easy it is to get onto Google's first page",
-    brief: "After you choose a topic, I write the plan and the text for one page about it"
+    recommendations:
+      "I sort the topics into ones to go for, harder ones and ones to skip, " <>
+        "by how often people search and how easy it is to get onto Google's first page"
   }
 
   @impl true
@@ -155,9 +152,6 @@ defmodule DirmoonWeb.RunLive do
             >
               Resume
             </.button>
-            <span id="run-cost" class="ml-auto font-mono text-xs text-on-app-muted">
-              API cost: {Format.usd(@cost)}
-            </span>
           </div>
         </div>
       </section>
@@ -176,7 +170,10 @@ defmodule DirmoonWeb.RunLive do
 
         {:ok,
          socket
-         |> assign(progress: nil, site_scan: SiteScans.status_of(run))
+         |> assign(
+           progress: nil,
+           site_scan: SiteScans.status_of(run)
+         )
          |> stream_configure(:checked_phrases, dom_id: &"checked-phrase-#{&1.keyword_id}")
          |> stream(:checked_phrases, [])
          |> assign_run(run)}
@@ -353,10 +350,9 @@ defmodule DirmoonWeb.RunLive do
   defp state_detail(%{run: %Run{status: :awaiting_choice}} = assigns) do
     ~H"""
     <div class="flex flex-col items-start gap-3">
-      <span class="text-2xl leading-tight font-bold tracking-[-0.02em]">The topics are rated.</span>
-      <p class="m-0 text-[15px] leading-normal text-on-app-2">
-        Choose a topic and I'll write a brief for it: the plan and the text for one page about that topic.
-      </p>
+      <span id="run-done" class="text-2xl leading-tight font-bold tracking-[-0.02em]">
+        The research is done.
+      </span>
       <.button id="see-results" variant="lime" size="large" navigate={@results_path}>
         See results <.icon name="hero-arrow-right" class="size-[18px]" />
       </.button>
@@ -448,7 +444,6 @@ defmodule DirmoonWeb.RunLive do
       short_description: short_description,
       context_line: RunDisplay.context_line(run),
       status_line: StatusLine.sentence(%{run: run, progress: progress}),
-      cost: Research.run_cost(run),
       results_path: RunDisplay.results_path(run)
     )
   end
@@ -456,7 +451,7 @@ defmodule DirmoonWeb.RunLive do
   defp step_rows(%Run{steps: steps}, progress) do
     steps_by_number = Map.new(steps, &{&1.number, &1})
 
-    Enum.map(Steps.all(), fn %{number: number, key: key, name: name} ->
+    Enum.map(Steps.shown(), fn %{number: number, key: key, name: name} ->
       step = Map.get(steps_by_number, number, %RunStep{number: number, status: :waiting})
 
       %{
