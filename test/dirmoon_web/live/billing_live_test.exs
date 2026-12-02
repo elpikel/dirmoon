@@ -8,19 +8,19 @@ defmodule DirmoonWeb.BillingLiveTest do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
 
-  test "the plan screen is the app's Billing screen", %{conn: conn} do
+  test "the Billing screen is the app's Billing screen", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert has_element?(view, "#app-context", "/ plan")
+    assert has_element?(view, "#app-context", "/ billing")
     assert has_element?(view, "#app-nav #nav-billing[aria-current=page]", "Billing")
     assert has_element?(view, "#app-main #billing-screen")
   end
 
   test "the status row says how many researches are left", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:allowance, account: account, source: :subscription_month, researches: 3, valid_until: days_from_now(20))
+    insert(:bundle_allowance, account: account, researches: 3, valid_until: days_from_now(20))
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
@@ -49,9 +49,119 @@ defmodule DirmoonWeb.BillingLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert has_element?(view, "#billing-status-line", "Your account doesn't need a plan.")
+    assert has_element?(view, "#billing-status-line", "Your account doesn't need to pay.")
     assert has_element?(view, "#single-research-checkout")
-    assert has_element?(view, "#monthly-plan-checkout")
+    assert has_element?(view, "#bundle-checkout")
+  end
+
+  test "the researches left are listed by the day they end, soonest first, then those that don't expire",
+       %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    ends_later = insert(:bundle_allowance, account: account, valid_until: days_from_now(150))
+    insert(:allowance, account: account, source: :single_research, researches: 1)
+    ends_sooner = insert(:bundle_allowance, account: account, researches: 3, valid_until: days_from_now(20))
+    insert(:run, account: account, allowance: ends_sooner)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    assert held_rows(view) == [
+             "2 researches, valid until #{day(ends_sooner.valid_until)}",
+             "#{ends_later.researches} researches, valid until #{day(ends_later.valid_until)}",
+             "1 research that doesn't expire"
+           ]
+
+    assert has_element?(view, "#researches-until-#{ends_sooner.valid_until |> DateTime.to_date() |> Date.to_iso8601()}")
+    assert has_element?(view, "#researches-without-end")
+  end
+
+  test "two Bundles ending on the same day at different times are listed as one row with their researches summed",
+       %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    end_day = Date.add(Date.utc_today(), 30)
+    morning = insert(:bundle_allowance, account: account, valid_until: DateTime.new!(end_day, ~T[09:00:00], "Etc/UTC"))
+    evening = insert(:bundle_allowance, account: account, valid_until: DateTime.new!(end_day, ~T[17:00:00], "Etc/UTC"))
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    assert held_rows(view) == ["#{morning.researches + evening.researches} researches, valid until #{day(end_day)}"]
+    assert has_element?(view, "#researches-until-#{Date.to_iso8601(end_day)}")
+  end
+
+  test "one research left in a Bundle and several that don't expire are worded to their count", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    bundle = insert(:bundle_allowance, account: account, researches: 1, valid_until: days_from_now(30))
+    insert_list(2, :allowance, account: account, source: :single_research, researches: 1)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    assert held_rows(view) == [
+             "1 research, valid until #{day(bundle.valid_until)}",
+             "2 researches that don't expire"
+           ]
+  end
+
+  test "the list of researches left sits between the payment notice and the two ways to pay", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    insert(:allowance, account: account, researches: 1)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
+
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#billing-screen > [id]")
+      |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+    assert ids == ["payment-may-be-counted", "researches-held", "billing-options"]
+  end
+
+  test "with no research left no list is shown", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(-200), valid_until: days_from_now(-1))
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    refute has_element?(view, "#researches-held")
+    assert has_element?(view, "#billing-status-line", "You have no research left. Pick how you want to pay.")
+  end
+
+  test "an Account that needs no payment sees no list of researches left", %{conn: conn} do
+    account = insert(:account, unpaid_access: true)
+    insert(:bundle_allowance, account: account)
+    %{conn: conn} = log_in_user_of(conn, account)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    refute has_element?(view, "#researches-held")
+  end
+
+  test "a paid Bundle is listed with the day it ends as soon as Stripe's event adds it", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
+    paid_at = DateTime.utc_now(:second)
+    ends = DateTime.shift(paid_at, month: Billing.offer().bundle_valid_months)
+
+    assert Billing.handle_event(event("checkout.session.completed", bundle_session(account), DateTime.to_unix(paid_at))) ==
+             :ok
+
+    assert held_rows(view) == ["#{Billing.offer().bundle_researches} researches, valid until #{day(ends)}"]
+  end
+
+  test "the status line and the list never talk of a plan or of a month", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    insert(:bundle_allowance, account: account)
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    text =
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#app-status, #researches-held, #app-context")
+      |> Enum.map_join(" ", &LazyHTML.text/1)
+
+    refute text =~ ~r/\bplan\b|this month/i
   end
 
   test "the two ways to pay show the configured prices and what a research includes", %{conn: conn} do
@@ -63,12 +173,19 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert has_element?(view, "#single-research-option", "One research")
     assert has_element?(view, "#single-research-price", "$#{offer.single_price}")
     assert has_element?(view, "#single-research-option", "paid once")
-    assert has_element?(view, "#monthly-plan-option", "Monthly plan")
-    assert has_element?(view, "#monthly-plan-price", "$#{offer.monthly_price}")
-    assert has_element?(view, "#monthly-plan-option", "a month")
-    assert has_element?(view, "#monthly-plan-option", "#{offer.monthly_researches} researches a month")
+    assert has_element?(view, "#bundle-option h2", "Bundle of #{offer.bundle_researches} researches")
+    assert has_element?(view, "#bundle-price", "$#{offer.bundle_price}")
+    assert has_element?(view, "#bundle-option", "paid once")
 
-    for option <- ~w(single-research monthly-plan) do
+    assert has_element?(
+             view,
+             "#bundle-details",
+             "#{offer.bundle_researches} researches, valid for #{offer.bundle_valid_months} months from the day you pay."
+           )
+
+    refute has_element?(view, "#billing-options", "a month")
+
+    for option <- ~w(single-research bundle) do
       assert has_element?(
                view,
                "##{option}-includes li",
@@ -84,7 +201,7 @@ defmodule DirmoonWeb.BillingLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    for {form, product} <- [{"#single-research-checkout", "single_research"}, {"#monthly-plan-checkout", "subscription"}] do
+    for {form, product} <- [{"#single-research-checkout", "single_research"}, {"#bundle-checkout", "bundle"}] do
       assert has_element?(view, "form#{form}[method=post][action='/app/billing/checkout']")
       assert has_element?(view, "#{form} input[type=hidden][name=product][value=#{product}]")
       assert has_element?(view, "#{form} input[type=hidden][name=_csrf_token]")
@@ -92,12 +209,12 @@ defmodule DirmoonWeb.BillingLiveTest do
     end
   end
 
-  test "without a running plan the monthly plan is the one primary action", %{conn: conn} do
+  test "buying the Bundle is the one primary action", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert has_element?(view, "#monthly-plan-checkout button[data-variant=lime]", "Start the monthly plan")
+    assert has_element?(view, "#bundle-checkout button[data-variant=lime]", "Buy the bundle")
     assert has_element?(view, "#single-research-checkout button[data-variant=outline]", "Buy one research")
 
     assert view |> render() |> LazyHTML.from_document() |> LazyHTML.query("#app-main [data-variant=lime]") |> Enum.count() ==
@@ -113,98 +230,28 @@ defmodule DirmoonWeb.BillingLiveTest do
     refute has_element?(view, ~s(#billing-options[class~="grid-cols-2"]))
   end
 
-  test "an Account that never subscribed is told it has no monthly plan and has no plan to manage", %{conn: conn} do
+  test "an Account without Allowances sees no plan state and no Manage plan", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert has_element?(view, "#plan-state", "You don't have a monthly plan.")
+    refute has_element?(view, "#plan-state-card")
+    refute has_element?(view, "#plan-state")
     refute has_element?(view, "#manage-plan")
+    refute has_element?(view, "#app-main", "Manage plan")
   end
 
-  test "a running plan shows the date it renews, offers Manage plan and a Single Research, and no second plan",
-       %{conn: conn} do
+  test "an Account holding Allowances sees no plan state and no Manage plan", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    period_end = days_from_now(12)
-    insert(:subscription, account: account, status: "active", current_period_end: period_end)
+    insert(:bundle_allowance, account: account)
+    insert(:allowance, account: account)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert has_element?(view, "#plan-state", "Your monthly plan renews on #{plain_date(period_end)}.")
-    assert has_element?(view, "form#manage-plan[method=post][action='/app/billing/portal']")
-    assert has_element?(view, "#manage-plan input[type=hidden][name=_csrf_token]")
-    assert has_element?(view, "#manage-plan button[type=submit]", "Manage plan")
-    assert has_element?(view, "#single-research-checkout")
-    refute has_element?(view, "#monthly-plan-checkout")
-    assert has_element?(view, "#monthly-plan-current", "This is your plan.")
-  end
-
-  test "a running plan whose month Stripe hasn't reported is simply active", %{conn: conn} do
-    %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "active", current_period_end: nil)
-
-    {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-    assert has_element?(view, "#plan-state", "Your monthly plan is active.")
-  end
-
-  test "a plan cancelled for the end of its month shows the day it ends", %{conn: conn} do
-    %{conn: conn, account: account} = log_in_paying_user(conn)
-    ends_at = days_from_now(9)
-    insert(:subscription, account: account, status: "active", ends_at: ends_at)
-
-    {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-    assert has_element?(view, "#plan-state", "Your monthly plan ends on #{plain_date(ends_at)}.")
-    assert has_element?(view, "#manage-plan")
-    refute has_element?(view, "#monthly-plan-checkout")
-  end
-
-  test "a plan whose payment failed says so and offers Manage plan to fix the card", %{conn: conn} do
-    for status <- ~w(past_due unpaid) do
-      %{conn: conn, account: account} = log_in_paying_user(conn)
-      insert(:subscription, account: account, status: status)
-
-      {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-      assert has_element?(
-               view,
-               "#plan-state[data-problem]",
-               "The last payment for your monthly plan didn't go through. Update your card in Manage plan."
-             )
-
-      assert has_element?(view, "#plan-state .text-app-warn")
-      assert has_element?(view, "#manage-plan")
-    end
-  end
-
-  test "a plan that has ended says so and offers the monthly plan again", %{conn: conn} do
-    %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "canceled")
-
-    {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-    assert has_element?(view, "#plan-state", "Your monthly plan has ended.")
-    assert has_element?(view, "#monthly-plan-checkout button[data-variant=lime]")
-    assert has_element?(view, "#manage-plan")
-  end
-
-  test "a plan in any other state asks the User to look in Manage plan", %{conn: conn} do
-    for status <- ~w(incomplete paused) do
-      %{conn: conn, account: account} = log_in_paying_user(conn)
-      insert(:subscription, account: account, status: status)
-
-      {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-      assert has_element?(
-               view,
-               "#plan-state[data-problem]",
-               "Your monthly plan needs your attention. Open Manage plan to see why."
-             )
-
-      assert has_element?(view, "#plan-state .text-app-warn")
-      refute has_element?(view, "#monthly-plan-checkout")
-    end
+    refute has_element?(view, "#plan-state-card")
+    refute has_element?(view, "#plan-state")
+    refute has_element?(view, "#manage-plan")
+    refute has_element?(view, "#app-main", "Manage plan")
   end
 
   test "coming back from a payment that isn't counted yet says it is being confirmed", %{conn: conn} do
@@ -225,30 +272,6 @@ defmodule DirmoonWeb.BillingLiveTest do
     refute has_element?(view, "#billing-status-line", "Pick how you want to pay")
   end
 
-  test "a subscriber whose month is used up is told they can buy one more research", %{conn: conn} do
-    %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "active")
-
-    {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-    assert has_element?(
-             view,
-             "#billing-status-line",
-             "You have no research left this month. You can buy one more."
-           )
-
-    refute has_element?(view, "#billing-status-line", "Pick how you want to pay")
-  end
-
-  test "after a plan has ended the status row asks how the User wants to pay", %{conn: conn} do
-    %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "canceled")
-
-    {:ok, view, _html} = live(conn, ~p"/app/billing")
-
-    assert has_element?(view, "#billing-status-line", "You have no research left. Pick how you want to pay.")
-  end
-
   test "the research shows as soon as Stripe's event adds it", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
     {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
@@ -260,14 +283,25 @@ defmodule DirmoonWeb.BillingLiveTest do
     refute has_element?(view, "#payment-confirming")
   end
 
-  test "a plan update without a paid month keeps saying the payment is being confirmed", %{conn: conn} do
+  test "a paid Bundle shows as received with its researches as soon as Stripe's event adds it", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
+
+    assert Billing.handle_event(event("checkout.session.completed", bundle_session(account))) == :ok
+
+    assert has_element?(view, "#payment-received[role=status]", "Payment received.")
+    assert has_element?(view, "#billing-status-line", "You have #{Billing.offer().bundle_researches} researches left.")
+    refute has_element?(view, "#payment-confirming")
+  end
+
+  test "a Subscription event keeps saying the payment is being confirmed", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
     {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
 
     assert Billing.handle_event(event("customer.subscription.created", subscription_object(account))) == :ok
 
     assert has_element?(view, "#payment-confirming", "I'm confirming your payment…")
-    assert has_element?(view, "#plan-state", "Your monthly plan is active.")
+    refute has_element?(view, "#payment-received")
   end
 
   test "coming back with researches already left doesn't claim the payment arrived", %{conn: conn} do
@@ -328,12 +362,23 @@ defmodule DirmoonWeb.BillingLiveTest do
 
   test "the screen never names the internal terms for what was paid", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "past_due")
+    insert(:bundle_allowance, account: account)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing?paid=1")
 
     text = view |> element("#app-main") |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
     refute text =~ ~r/allowance|unpaid access|credit|quota|balance|tier|package|trial/i
+  end
+
+  test "another Account's Bundle is not listed and its researches are not counted", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    insert(:allowance, account: account, researches: 1)
+    insert(:bundle_allowance, account: insert(:account, unpaid_access: false), valid_until: days_from_now(40))
+
+    {:ok, view, _html} = live(conn, ~p"/app/billing")
+
+    assert held_rows(view) == ["1 research that doesn't expire"]
+    assert has_element?(view, "#billing-status-line", "You have 1 research left.")
   end
 
   test "a signed-out visitor is sent to sign in", %{conn: conn} do
@@ -342,7 +387,7 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert path == ~p"/users/log-in"
   end
 
-  test "the Plan screen never mentions page plans or briefs", %{conn: conn} do
+  test "the Billing screen never mentions page plans or briefs", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
@@ -376,5 +421,13 @@ defmodule DirmoonWeb.BillingLiveTest do
 
   defp days_from_now(days), do: :second |> DateTime.utc_now() |> DateTime.shift(day: days)
 
-  defp plain_date(datetime), do: Calendar.strftime(datetime, "%-d %B %Y")
+  defp day(date_time), do: Calendar.strftime(date_time, "%-d %B %Y")
+
+  defp held_rows(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("#researches-held li")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+  end
 end

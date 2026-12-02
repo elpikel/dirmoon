@@ -13,7 +13,4 @@ defmodule Dirmoon.Billing.Stripe.NotConfigured do
 
   @impl Stripe
   def create_checkout_session(_request), do: {:error, :not_configured}
-
-  @impl Stripe
-  def create_portal_session(_request), do: {:error, :not_configured}
 end

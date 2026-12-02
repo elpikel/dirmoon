@@ -1,8 +1,8 @@
 defmodule Dirmoon.Billing.Allowance do
   @moduledoc """
   A number of researches an Account has paid for, one row per payment Stripe
-  confirmed (ADR-0004): a Subscription month's researches, valid until that
-  month ends, or one Single Research, with no end. A Research Run that spent
+  confirmed (ADR-0004): a Bundle's researches, valid until the Bundle ends
+  (ADR-0005), or one Single Research, with no end. A Research Run that spent
   one of them keeps which Allowance it came from. `stripe_reference` is the
   Stripe object the payment was confirmed by, so the same payment is never
   added twice.
@@ -14,7 +14,7 @@ defmodule Dirmoon.Billing.Allowance do
   alias Dirmoon.Accounts.Account
   alias Dirmoon.Research.Run
 
-  @sources [:subscription_month, :single_research]
+  @sources [:bundle, :single_research]
 
   schema "allowances" do
     field :source, Ecto.Enum, values: @sources

@@ -52,8 +52,7 @@ defmodule Dirmoon.GlossaryTest do
     "group" => "Dirmoon.Niches.Grouping.group/1 runs Step 4, Filter and Group",
     # Stripe's Customer object, whose id an Account stores (ADR-0004).
     "stripe_customer_id" => "column accounts.stripe_customer_id, Stripe's Customer id",
-    "create_customer" => "the Stripe seam's call to Stripe's POST /v1/customers",
-    "no_stripe_customer" => "the reason Billing.portal_url/2 gives when an Account has no Stripe Customer yet"
+    "create_customer" => "the Stripe seam's call to Stripe's POST /v1/customers"
   }
 
   # Glossary terms whose words look avoided: "Filter and Group" is Step 4 and

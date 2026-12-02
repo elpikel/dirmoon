@@ -10,12 +10,14 @@ import Config
 # `new_accounts_unpaid` gives every new Account Unpaid Access (on in dev, and in prod while payments are off).
 config :dirmoon, Dirmoon.Accounts, new_accounts_unpaid: false
 
-# What dirmoon offers (prices in USD, as shown; the amounts charged live in Stripe's Prices) and the
-# Research Caps.
+# What dirmoon offers (prices in USD, as shown; the amounts charged live in Stripe's Prices): a
+# Single Research, and a Bundle of `bundle_researches` paid once, valid `bundle_valid_months` from
+# the day it is paid (ADR-0005). Then the Research Caps.
 config :dirmoon, Dirmoon.Billing,
   single_price: "10",
-  monthly_price: "49",
-  monthly_researches: 10,
+  bundle_price: "49",
+  bundle_researches: 10,
+  bundle_valid_months: 6,
   briefs_per_research: 3,
   price_checks_per_research: 3
 

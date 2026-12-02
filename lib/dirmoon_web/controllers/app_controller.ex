@@ -1,7 +1,7 @@
 defmodule DirmoonWeb.AppController do
   @moduledoc """
   The signed-in app's root, `/app`, where sign-in lands: it sends a User
-  with no research left to the plan screen, and everyone else to the new
+  with no research left to the Billing screen, and everyone else to the new
   research screen.
   """
   use DirmoonWeb, :controller

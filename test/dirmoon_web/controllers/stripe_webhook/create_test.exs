@@ -4,6 +4,7 @@ defmodule DirmoonWeb.Controllers.StripeWebhook.CreateTest do
   import Dirmoon.StripeEventFixtures
   import Ecto.Query
 
+  alias Dirmoon.Billing
   alias Dirmoon.Billing.Allowance
   alias Dirmoon.Billing.StripeEvent
   alias Dirmoon.Repo
@@ -19,6 +20,59 @@ defmodule DirmoonWeb.Controllers.StripeWebhook.CreateTest do
 
     assert json_response(conn, 200) == %{"received" => true}
     assert [%Allowance{source: :single_research, researches: 1, valid_until: nil}] = allowances_of(account)
+  end
+
+  test "a signed paid Bundle answers 200 and gives the Account the Bundle's researches for its months", %{conn: conn} do
+    account = paying_account()
+    event = event("checkout.session.completed", bundle_session(account))
+
+    conn = signed_post(conn, Jason.encode!(event))
+
+    assert json_response(conn, 200) == %{"received" => true}
+    assert [%Allowance{source: :bundle} = allowance] = allowances_of(account)
+    assert allowance.researches == Billing.offer().bundle_researches
+    paid_at = DateTime.from_unix!(event["created"])
+    assert allowance.valid_until == DateTime.shift(paid_at, month: Billing.offer().bundle_valid_months)
+  end
+
+  test "a signed delayed Bundle payment that succeeds answers 200 and adds the Bundle", %{conn: conn} do
+    account = paying_account()
+    body = "checkout.session.async_payment_succeeded" |> event(bundle_session(account)) |> Jason.encode!()
+
+    assert conn |> signed_post(body) |> json_response(200)
+
+    assert [%Allowance{source: :bundle}] = allowances_of(account)
+  end
+
+  test "the same signed Bundle event delivered twice adds one Allowance", %{conn: conn} do
+    account = paying_account()
+    body = "checkout.session.completed" |> event(bundle_session(account)) |> Jason.encode!()
+
+    assert conn |> signed_post(body) |> json_response(200)
+    assert build_conn() |> signed_post(body) |> json_response(200)
+
+    assert [%Allowance{source: :bundle}] = allowances_of(account)
+  end
+
+  test "signed Subscription and invoice events answer 200, are stored processed and change nothing" do
+    account = paying_account()
+
+    events = [
+      event("invoice.paid", %{"id" => unique_stripe_invoice_id(), "customer" => account.stripe_customer_id}),
+      event("customer.subscription.updated", %{
+        "id" => unique_stripe_subscription_id(),
+        "object" => "subscription",
+        "customer" => account.stripe_customer_id,
+        "status" => "active"
+      })
+    ]
+
+    for event <- events do
+      assert build_conn() |> signed_post(Jason.encode!(event)) |> json_response(200) == %{"received" => true}
+      assert %StripeEvent{processed_at: %DateTime{}} = stored_event(event)
+    end
+
+    assert allowances_of(account) == []
   end
 
   test "the webhook verifies the request body exactly as Stripe sent it", %{conn: conn} do
@@ -71,6 +125,33 @@ defmodule DirmoonWeb.Controllers.StripeWebhook.CreateTest do
 
     assert %{"error" => _message} = json_response(conn, 422)
     assert %StripeEvent{processed_at: nil} = stored_event(event)
+    assert allowances_of(account) == []
+  end
+
+  test "a signed paid session dirmoon didn't open for the Account answers 200 and adds nothing", %{conn: conn} do
+    account = paying_account()
+    other_account = insert(:account, unpaid_access: false)
+    session = bundle_session(account, %{"client_reference_id" => to_string(other_account.id), "metadata" => %{}})
+    event = event("checkout.session.completed", session)
+
+    conn = signed_post(conn, Jason.encode!(event))
+
+    assert json_response(conn, 200) == %{"received" => true}
+    assert allowances_of(account) == []
+    assert allowances_of(other_account) == []
+  end
+
+  @tag :capture_log
+  test "dirmoon's signed paid session without a known product answers 422 and is stored unprocessed" do
+    account = paying_account()
+
+    for metadata <- [%{}, %{"product" => "monthly_plan"}] do
+      event = event("checkout.session.completed", checkout_session(account, %{"metadata" => metadata}))
+
+      assert %{"error" => _message} = build_conn() |> signed_post(Jason.encode!(event)) |> json_response(422)
+      assert %StripeEvent{processed_at: nil} = stored_event(event)
+    end
+
     assert allowances_of(account) == []
   end
 

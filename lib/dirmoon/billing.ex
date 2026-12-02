@@ -17,7 +17,6 @@ defmodule Dirmoon.Billing do
   alias Dirmoon.Billing.Allowance
   alias Dirmoon.Billing.Stripe
   alias Dirmoon.Billing.StripeEvent
-  alias Dirmoon.Billing.Subscription
   alias Dirmoon.Pages.Page
   alias Dirmoon.PriceChecks.PriceCheck
   alias Dirmoon.Repo
@@ -25,15 +24,22 @@ defmodule Dirmoon.Billing do
 
   require Logger
 
-  @products [:single_research, :subscription]
-  @offer_keys [:single_price, :monthly_price, :monthly_researches, :briefs_per_research, :price_checks_per_research]
+  @products [:single_research, :bundle]
+  @offer_keys [
+    :single_price,
+    :bundle_price,
+    :bundle_researches,
+    :bundle_valid_months,
+    :briefs_per_research,
+    :price_checks_per_research
+  ]
 
   @doc """
   The researches the Scope's Account can still start: `:unlimited` for an
   Account with Unpaid Access, otherwise the researches of its Allowances
   valid now (started, and either without an end or ending later) minus the
-  Research Runs that spent them. A Subscription month's unused researches stop
-  counting once the month has ended; a Single Research never does.
+  Research Runs that spent them. A Bundle's unused researches stop counting
+  once the Bundle has ended; a Single Research never does.
   """
   def researches_left(%Scope{account: %Account{unpaid_access: true}}), do: :unlimited
 
@@ -55,8 +61,9 @@ defmodule Dirmoon.Billing do
 
   Returns `{:ok, nil}` for an Account with Unpaid Access (read from the
   locked row), `{:ok, %Allowance{}}` for the valid Allowance with a research
-  left, a Subscription month's before any Single Research and then the oldest
-  first, or `{:error, :no_researches_left}`.
+  left that ends soonest (ADR-0005), so a Single Research, which never ends,
+  goes last; among those ending at the same moment the oldest goes first.
+  Otherwise `{:error, :no_researches_left}`.
   """
   def spend_research(%Scope{account: %Account{id: account_id}}) do
     if !Repo.in_transaction?() do
@@ -71,8 +78,36 @@ defmodule Dirmoon.Billing do
   end
 
   @doc """
+  What the Scope's Account still holds, by the day it ends: its valid
+  Allowances with researches left, those ending on the same day (in UTC,
+  whatever the time) summed and those with no end (Single Researches)
+  summed, soonest day first and no end last. `valid_until` is that `Date`,
+  nil for no end. `[]` for an Account with Unpaid Access or with nothing left.
+  """
+  @spec researches_by_expiry(scope :: struct()) :: [%{researches_left: pos_integer(), valid_until: Date.t() | nil}]
+  def researches_by_expiry(%Scope{account: %Account{unpaid_access: true}}), do: []
+
+  def researches_by_expiry(%Scope{account: %Account{id: account_id}}) do
+    account_id
+    |> valid_allowances_with_researches_left()
+    |> select([allowance: allowance, run: run], %{
+      valid_until: type(allowance.valid_until, :date),
+      researches_left: allowance.researches - count(run.id)
+    })
+    |> subquery()
+    |> from(as: :held)
+    |> group_by([held: held], held.valid_until)
+    |> order_by([held: held], asc_nulls_last: held.valid_until)
+    |> select([held: held], %{
+      researches_left: type(sum(held.researches_left), :integer),
+      valid_until: held.valid_until
+    })
+    |> Repo.all()
+  end
+
+  @doc """
   Adds an Allowance to an Account (given as the Account or its id) for one
-  payment Stripe confirmed. `attrs` has `:source` (`:subscription_month` or `:single_research`),
+  payment Stripe confirmed. `attrs` has `:source` (`:bundle` or `:single_research`),
   `:researches`, `:valid_from`, `:valid_until` (nil for no end) and
   `:stripe_reference`.
 
@@ -95,14 +130,16 @@ defmodule Dirmoon.Billing do
 
   @doc """
   The offer shown to visitors and Users, from `config :dirmoon,
-  Dirmoon.Billing`: the Single Research and monthly prices (USD, as text),
-  the researches a Subscription month holds and the Research Caps (Briefs and
-  Price Checks per research).
+  Dirmoon.Billing`: the Single Research and Bundle prices (USD, as text),
+  the researches a Bundle holds, the months a Bundle stays valid from the
+  day it is paid (ADR-0005) and the Research Caps (Briefs and Price Checks
+  per research).
   """
   @spec offer() :: %{
           single_price: String.t(),
-          monthly_price: String.t(),
-          monthly_researches: pos_integer(),
+          bundle_price: String.t(),
+          bundle_researches: pos_integer(),
+          bundle_valid_months: pos_integer(),
           briefs_per_research: pos_integer(),
           price_checks_per_research: pos_integer()
         }
@@ -166,7 +203,8 @@ defmodule Dirmoon.Billing do
 
   @doc """
   The address of Stripe's checkout page for one `product` (`:single_research`
-  or `:subscription`), for the Scope's Account. `urls` holds the
+  or `:bundle`), for the Scope's Account. A Bundle can be bought again while
+  one still holds researches. `urls` holds the
   `success_url` and `cancel_url` Stripe sends the User back to.
 
   The Account's Stripe Customer is created the first time, with the User's
@@ -176,17 +214,13 @@ defmodule Dirmoon.Billing do
   request carries an idempotency key per Account), or one of them a refusal
   to retry; whichever id is stored first stays and is the one checked out.
 
-  Returns `{:ok, url}`, `{:error, :already_subscribed}` for a
-  `:subscription` while the Account's Subscription still runs
-  (`Subscription.running?/1`; nothing is sent to Stripe), or the seam's
-  `{:error, reason}` (`:not_configured` without Stripe keys, see
+  Returns `{:ok, url}` or the seam's `{:error, reason}` (`:not_configured` without Stripe keys, see
   `Dirmoon.Billing.Stripe`). A Customer created before a refused checkout
   stays stored.
   """
   def checkout_url(%Scope{} = scope, product, %{success_url: success_url, cancel_url: cancel_url})
       when product in @products do
-    with :ok <- refuse_second_subscription(scope, product),
-         {:ok, stripe_customer_id} <- stored_or_created_stripe_id(scope),
+    with {:ok, stripe_customer_id} <- stored_or_created_stripe_id(scope),
          {:ok, %{result: %{url: url}}} <-
            Stripe.create_checkout_session(%{
              product: product,
@@ -200,34 +234,6 @@ defmodule Dirmoon.Billing do
   end
 
   @doc """
-  The address of Stripe's customer portal for the Scope's Account, where the
-  User changes or cancels the plan and their card; Stripe sends them back to
-  `return_url`.
-
-  Returns `{:ok, url}`, `{:error, :no_stripe_customer}` when the Account has
-  never been to checkout (nothing is sent to Stripe), or the seam's
-  `{:error, reason}`.
-  """
-  def portal_url(%Scope{account: %Account{id: account_id}}, return_url) when is_binary(return_url) do
-    case stored_stripe_id(account_id) do
-      nil ->
-        {:error, :no_stripe_customer}
-
-      stripe_customer_id ->
-        with {:ok, %{result: %{url: url}}} <-
-               Stripe.create_portal_session(%{stripe_customer_id: stripe_customer_id, return_url: return_url}) do
-          {:ok, url}
-        end
-    end
-  end
-
-  @doc """
-  The Scope's Account's Subscription as Stripe's events last reported it,
-  or nil when it never subscribed.
-  """
-  def subscription(%Scope{account: %Account{id: account_id}}), do: Repo.get_by(Subscription, account_id: account_id)
-
-  @doc """
   Acts on one Stripe webhook event, already verified and JSON-decoded
   (string keys).
 
@@ -235,54 +241,41 @@ defmodule Dirmoon.Billing do
   (`Dirmoon.Billing.StripeEvent`), and stays stored whatever follows. Then,
   in one transaction with the stored row locked, an event already processed
   is a repeat delivery and nothing else happens; otherwise dirmoon acts on
-  it and marks it processed. For the Account whose `stripe_customer_id` is
-  the object's `customer`:
+  it and marks it processed.
 
-    * a paid payment-mode Checkout Session (`checkout.session.completed`, or
-      `checkout.session.async_payment_succeeded` for a delayed payment)
-      adds an Allowance of 1 research with no end, valid from the event's
-      time, referenced by the session id. Only a session dirmoon opened for
-      that Account counts: its `client_reference_id` must be the Account id
-      (`checkout_url/3` sets it). dirmoon opens payment-mode sessions only
-      for the Single Research, so the mode tells the product; the amount is
-      not read, the number of researches is dirmoon's
-    * `invoice.paid` for a Subscription adds an Allowance of the offer's
-      `monthly_researches`, valid for the period of its non-proration
-      Subscription item line that ends last, referenced by the invoice id.
-      Any Subscription of the Customer counts; dirmoon only opens the
-      monthly plan's
-    * `customer.subscription.created`, `.updated` or `.deleted` writes the
-      Account's Subscription. For the stored Subscription, an event created
-      no earlier than the one it was written from overwrites it (an equal
-      time too: Stripe's times are in seconds, so a same-second pair keeps
-      the one delivered last). Another Subscription replaces the stored one
-      only once that has ended (`Subscription.ended_statuses/0`) and by the
-      same time rule, so a cancelled duplicate never overwrites the one
-      still running and a late, stale event of an older Subscription never
-      overwrites a newer cancellation
+  A paid payment-mode Checkout Session (`checkout.session.completed`, or
+  `checkout.session.async_payment_succeeded` for a delayed payment) adds an
+  Allowance to the Account whose `stripe_customer_id` is the session's
+  `customer`, valid from the event's time and referenced by the session id.
+  Only a session dirmoon opened for that Account counts: its
+  `client_reference_id` must be the Account id (`checkout_url/3` sets it);
+  any other is processed with no change. The session's `metadata.product`
+  (`checkout_url/3` sets it too) says what was bought; the amount is not
+  read, the number of researches is dirmoon's:
 
-  Every other type, and an event whose Customer belongs to no Account, is
-  only stored and marked processed. The same payment never adds two
-  Allowances. Once the transaction has committed a change for an Account,
-  its subscribers (`subscribe/1`) are told.
+    * `bundle`: the offer's `bundle_researches`, valid until
+      `bundle_valid_months` calendar months after the payment (ADR-0005)
+    * `single_research`: 1 research with no end
+
+  Every other event, `invoice.paid` and `customer.subscription.*` included,
+  and an event whose Customer belongs to no Account, is only stored and
+  marked processed. The same payment never adds two Allowances. Once the
+  transaction has committed a new Allowance, whoever listens for the
+  Account's billing updates (`subscribe/1`) is told.
 
   Returns `:ok` for an event processed now or before. An event that can't
   be read is logged as a warning with its id, type and the reason (field
-  names and the API version, no other values):
+  names, the API version or the product, no other values):
 
     * without an id or type: `{:error, :unreadable_event}`, nothing stored
       (it can't be keyed)
-    * a payment or Subscription event rendered with another API release than
-      the one `Dirmoon.Billing.Stripe.HTTP` pins, or a payment (paid
-      Checkout Session, paid Subscription invoice) without its object, id,
-      Customer or period: `{:error, :unreadable_event}`, stored but not
+    * a Checkout Session event rendered with another API release than the
+      one `Dirmoon.Billing.Stripe.HTTP` pins, a paid session without its
+      object, id or Customer, or dirmoon's own paid session with a missing
+      or unknown product: `{:error, :unreadable_event}`, stored but not
       processed, so the webhook answers non-2xx, Stripe retries for up to
       three days and each retry, or a resend after a fix, tries again; a
       payment is never lost
-    * a Subscription without its object, id, Customer or status: processed
-      with no change, `:ok`, since every later change sends the
-      Subscription in full and retrying a payload that never reads helps no
-      one
   """
   def handle_event(%{} = event) do
     with {:ok, _stored_or_existing} <- store_event(event) do
@@ -298,25 +291,12 @@ defmodule Dirmoon.Billing do
   @doc """
   Subscribes the caller to the Scope's Account's billing updates:
   `{:billing_updated, account_id}` arrives once `handle_event/1` has
-  committed a change for that Account (an Allowance added, or its
-  Subscription written). A repeat delivery, an event that changes nothing and
-  an event for another Account send nothing.
+  committed a new Allowance for that Account. A repeat delivery, an event
+  that changes nothing and an event for another Account send nothing.
   """
   def subscribe(%Scope{account: %Account{id: account_id}}) do
     Phoenix.PubSub.subscribe(Dirmoon.PubSub, billing_updates_channel(account_id))
   end
-
-  defp refuse_second_subscription(scope, :subscription) do
-    case subscription(scope) do
-      %Subscription{} = subscription ->
-        if Subscription.running?(subscription), do: {:error, :already_subscribed}, else: :ok
-
-      nil ->
-        :ok
-    end
-  end
-
-  defp refuse_second_subscription(_scope, :single_research), do: :ok
 
   defp store_event(event) do
     event
@@ -366,77 +346,59 @@ defmodule Dirmoon.Billing do
 
   defp apply_change({:ok, %{change: :none}}, _event), do: {:ok, nil}
 
-  defp apply_change({:ok, %{stripe_customer_id: stripe_customer_id} = change}, _event) do
+  defp apply_change({:ok, %{change: :payment, stripe_customer_id: stripe_customer_id} = payment}, event) do
     case account_by_stripe_id(stripe_customer_id) do
-      %Account{id: account_id} = account -> change |> apply_to_account(account) |> changed_account(account_id)
+      %Account{} = account -> add_paid_allowance(account, payment, event)
       nil -> {:ok, nil}
     end
   end
 
-  defp apply_change({:error, %{change: :subscription, reason: reason}}, event) do
-    log_unreadable(event, reason)
-    {:ok, nil}
-  end
-
   defp apply_change({:error, %{reason: reason}}, event), do: unreadable(event, reason)
 
-  defp apply_to_account(%{change: :single_research} = change, %Account{id: account_id} = account) do
-    if change.client_reference_id == to_string(account_id) do
-      add_allowance(account, %{
-        source: :single_research,
-        researches: 1,
-        valid_from: change.paid_at,
-        valid_until: nil,
-        stripe_reference: change.stripe_reference
-      })
+  defp add_paid_allowance(%Account{id: account_id} = account, payment, event) do
+    with true <- payment.client_reference_id == to_string(account_id),
+         {:ok, product} <- known_product(payment.product, event),
+         {:ok, %Allowance{}} <- add_allowance(account, allowance_attrs(product, payment)) do
+      {:ok, account_id}
     else
-      {:ok, :not_opened_by_dirmoon}
+      false -> {:ok, nil}
+      {:ok, :already_added} -> {:ok, nil}
+      {:error, :unreadable_event} -> {:error, :unreadable_event}
     end
   end
 
-  defp apply_to_account(%{change: :subscription_month} = change, account) do
-    add_allowance(account, %{
-      source: :subscription_month,
-      researches: offer().monthly_researches,
-      valid_from: change.period_start,
-      valid_until: change.period_end,
-      stripe_reference: change.stripe_reference
-    })
+  defp known_product(product_text, event) do
+    case Enum.find(@products, &(Atom.to_string(&1) == product_text)) do
+      nil -> unreadable(event, "dirmoon's paid Checkout Session without a known metadata.product")
+      product -> {:ok, product}
+    end
   end
 
-  defp apply_to_account(%{change: :subscription, subscription: attrs}, %Account{id: account_id}) do
-    replacement = attrs |> Map.put(:updated_at, DateTime.utc_now(:second)) |> Keyword.new()
-
-    newer_or_replacing_an_ended_one =
-      Subscription
-      |> from(as: :subscription)
-      |> where(
-        [subscription: subscription],
-        subscription.stripe_updated_at <= ^attrs.stripe_updated_at and
-          (subscription.stripe_subscription_id == ^attrs.stripe_subscription_id or
-             subscription.status in ^Subscription.ended_statuses())
-      )
-      |> update(set: ^replacement)
-
-    %Subscription{account_id: account_id}
-    |> Subscription.changeset(attrs)
-    |> Repo.insert(on_conflict: newer_or_replacing_an_ended_one, conflict_target: :account_id, allow_stale: true)
+  defp allowance_attrs(:bundle, payment) do
+    %{
+      source: :bundle,
+      researches: offer().bundle_researches,
+      valid_from: payment.paid_at,
+      valid_until: DateTime.shift(payment.paid_at, month: offer().bundle_valid_months),
+      stripe_reference: payment.stripe_reference
+    }
   end
 
-  defp changed_account({:ok, %Allowance{}}, account_id), do: {:ok, account_id}
-  defp changed_account({:ok, %Subscription{id: nil}}, _account_id), do: {:ok, nil}
-  defp changed_account({:ok, %Subscription{}}, account_id), do: {:ok, account_id}
-  defp changed_account({:ok, _already_added_or_not_opened_by_dirmoon}, _account_id), do: {:ok, nil}
+  defp allowance_attrs(:single_research, payment) do
+    %{
+      source: :single_research,
+      researches: 1,
+      valid_from: payment.paid_at,
+      valid_until: nil,
+      stripe_reference: payment.stripe_reference
+    }
+  end
 
   defp account_by_stripe_id(stripe_customer_id), do: Repo.get_by(Account, stripe_customer_id: stripe_customer_id)
 
   defp unreadable(event, reason) do
-    log_unreadable(event, reason)
-    {:error, :unreadable_event}
-  end
-
-  defp log_unreadable(event, reason) do
     Logger.warning("Stripe event #{inspect(event["id"])} of type #{inspect(event["type"])} could not be read: #{reason}")
+    {:error, :unreadable_event}
   end
 
   defp lock_account!(account_id) do
@@ -451,10 +413,9 @@ defmodule Dirmoon.Billing do
 
   defp allowance_to_spend(%Account{id: account_id}) do
     account_id
-    |> valid_allowances_with_runs()
-    |> having([allowance: allowance, run: run], allowance.researches > count(run.id))
+    |> valid_allowances_with_researches_left()
     |> order_by([allowance: allowance],
-      desc: allowance.source == ^:subscription_month,
+      asc_nulls_last: allowance.valid_until,
       asc: allowance.valid_from,
       asc: allowance.id
     )
@@ -464,6 +425,12 @@ defmodule Dirmoon.Billing do
       %Allowance{} = allowance -> {:ok, allowance}
       nil -> {:error, :no_researches_left}
     end
+  end
+
+  defp valid_allowances_with_researches_left(account_id) do
+    account_id
+    |> valid_allowances_with_runs()
+    |> having([allowance: allowance, run: run], allowance.researches > count(run.id))
   end
 
   defp valid_allowances_with_runs(account_id) do

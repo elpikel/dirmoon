@@ -6,7 +6,6 @@ defmodule Dirmoon.Factory do
   alias Dirmoon.Accounts.Membership
   alias Dirmoon.Accounts.User
   alias Dirmoon.Billing.Allowance
-  alias Dirmoon.Billing.Subscription
   alias Dirmoon.Competition.SerpAssessment
   alias Dirmoon.Competition.SerpSnapshot
   alias Dirmoon.Markets.Country
@@ -68,17 +67,16 @@ defmodule Dirmoon.Factory do
     }
   end
 
-  def subscription_factory do
-    now = DateTime.utc_now(:second)
+  def bundle_allowance_factory do
+    valid_from = DateTime.shift(DateTime.utc_now(:second), day: -1)
 
-    %Subscription{
+    %Allowance{
       account: build(:account, unpaid_access: false),
-      stripe_subscription_id: unique_stripe_subscription_id(),
-      status: "active",
-      current_period_start: DateTime.shift(now, day: -1),
-      current_period_end: DateTime.shift(now, day: 29),
-      ends_at: nil,
-      stripe_updated_at: DateTime.shift(now, day: -1)
+      source: :bundle,
+      researches: Dirmoon.Billing.offer().bundle_researches,
+      valid_from: valid_from,
+      valid_until: DateTime.shift(valid_from, month: Dirmoon.Billing.offer().bundle_valid_months),
+      stripe_reference: unique_stripe_reference()
     }
   end
 

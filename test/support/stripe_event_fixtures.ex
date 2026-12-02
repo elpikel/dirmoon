@@ -22,6 +22,10 @@ defmodule Dirmoon.StripeEventFixtures do
     }
   end
 
+  @doc """
+  A paid payment-mode Checkout Session dirmoon opened for `account`, for a
+  Single Research unless `overrides` name another `metadata`.
+  """
   def checkout_session(account, overrides) do
     Map.merge(
       %{
@@ -37,12 +41,16 @@ defmodule Dirmoon.StripeEventFixtures do
         "invoice" => nil,
         "amount_total" => 1000,
         "currency" => "usd",
-        "metadata" => %{},
+        "metadata" => %{"product" => "single_research"},
         "livemode" => false
       },
       overrides
     )
   end
+
+  @doc "A paid Checkout Session dirmoon opened for `account` to buy a Bundle."
+  def bundle_session(account, overrides \\ %{}),
+    do: checkout_session(account, Map.merge(%{"metadata" => %{"product" => "bundle"}}, overrides))
 
   @doc """
   A `Stripe-Signature` header value for `raw_body`, signed at the Unix time

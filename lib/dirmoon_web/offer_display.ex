@@ -2,7 +2,7 @@ defmodule DirmoonWeb.OfferDisplay do
   @moduledoc """
   The words for the two ways to pay and for what a research includes, built
   from `Dirmoon.Billing.offer/0`. The landing page's pricing section and the
-  plan screen both render them, each in its own markup, so the two screens
+  Billing screen both render them, each in its own markup, so the two screens
   never say different things about the offer.
   """
 
@@ -12,11 +12,13 @@ defmodule DirmoonWeb.OfferDisplay do
   # The landing page speaks to someone who hasn't used dirmoon yet: there a
   # research is a "validation", the word its headline uses.
   @validation_forms %{one: "validation", other: "validations"}
+  @month_forms %{one: "month", other: "months"}
   @price_check_forms %{one: "competitor price check", other: "competitor price checks"}
 
   @doc """
-  The one-off Single Research: its name, price, price note and one line.
-  `summary` is the one line the landing page shows under the price.
+  The one-off Single Research: its name, price, price note, how long it
+  stays valid and one line. `summary` and `validity` are what the landing
+  page shows under the price.
   """
   def single_research(%{single_price: price}) do
     %{
@@ -24,24 +26,28 @@ defmodule DirmoonWeb.OfferDisplay do
       price: usd(price),
       price_note: "paid once",
       summary: "One validation",
+      validity: "Never expires",
       details: "To try dirmoon. It never expires."
     }
   end
 
   @doc """
-  The Subscription: its name, price, price note and its researches a month,
-  which don't carry over. `summary` is the one line the landing page shows
-  under the price.
+  The Bundle (ADR-0005): its name, price, price note, how long its
+  researches stay valid and one line saying they are valid for the
+  configured months from the day of payment. `summary` and `validity` are
+  what the landing page shows under the price.
   """
-  def monthly_plan(%{monthly_price: price, monthly_researches: researches}) do
-    a_month = "#{researches} #{Format.plural(researches, @research_forms)} a month"
+  def bundle(%{bundle_price: price, bundle_researches: researches, bundle_valid_months: months}) do
+    researches_words = "#{researches} #{Format.plural(researches, @research_forms)}"
+    months_words = "#{months} #{Format.plural(months, @month_forms)}"
 
     %{
-      name: "Monthly plan",
+      name: "Bundle of #{researches_words}",
       price: usd(price),
-      price_note: "a month",
-      summary: "#{researches} #{Format.plural(researches, @validation_forms)} a month",
-      details: "#{a_month}. #{carry_over_sentence(researches)}"
+      price_note: "paid once",
+      summary: "#{researches} #{Format.plural(researches, @validation_forms)}",
+      validity: "Valid for #{months_words}",
+      details: "#{researches_words}, valid for #{months_words} from the day you pay. #{lost_sentence(researches)}"
     }
   end
 
@@ -55,6 +61,6 @@ defmodule DirmoonWeb.OfferDisplay do
 
   defp usd(price), do: "$" <> price
 
-  defp carry_over_sentence(1), do: "A research you don't use in a month doesn't carry over."
-  defp carry_over_sentence(_researches), do: "Researches you don't use in a month don't carry over."
+  defp lost_sentence(1), do: "A research you haven't used by then is lost."
+  defp lost_sentence(_researches), do: "Researches you haven't used by then are lost."
 end

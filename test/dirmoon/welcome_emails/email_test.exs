@@ -122,7 +122,7 @@ defmodule Dirmoon.WelcomeEmails.EmailTest do
     end
   end
 
-  test "neither email states a price: the pricing lives on the landing page and the plan screen" do
+  test "neither email states a price: the pricing lives on the landing page and the Billing screen" do
     for kind <- [:welcome, :guide] do
       email = :user |> build() |> Email.build(kind, links())
 

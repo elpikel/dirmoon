@@ -254,22 +254,30 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert section |> LazyHTML.query("h2") |> Enum.count() == 0
 
     assert section |> LazyHTML.query("#pricing-options > article") |> LazyHTML.attribute("id") ==
-             ~w(pricing-single-research pricing-monthly-plan)
+             ~w(pricing-single-research pricing-bundle)
   end
 
-  test "each way to pay is its price and one line: one validation, or the configured validations a month",
+  test "each way to pay is its price paid once, its validations and how long they stay valid",
        %{conn: conn} do
     offer = Dirmoon.Billing.offer()
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#pricing-single-research") |> squish() ==
-             "$#{offer.single_price} One validation"
+             "$#{offer.single_price} paid once One validation Never expires"
 
-    assert document |> LazyHTML.query("#pricing-monthly-plan") |> squish() ==
-             "$#{offer.monthly_price} #{offer.monthly_researches} validations a month"
+    assert document |> LazyHTML.query("#pricing-bundle") |> squish() ==
+             "$#{offer.bundle_price} paid once #{offer.bundle_researches} validations Valid for #{offer.bundle_valid_months} months"
 
-    assert document |> LazyHTML.query("#pricing [data-part=price-note], #pricing [data-part=details]") |> Enum.count() ==
-             0
+    assert document |> LazyHTML.query("#pricing [data-part=details]") |> Enum.count() == 0
+  end
+
+  test "the pricing section offers no monthly plan", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    pricing = document |> LazyHTML.query("#pricing") |> squish()
+
+    refute pricing =~ "a month"
+    refute pricing =~ ~r/monthly plan/i
   end
 
   test "the pricing section has no line listing what a research includes", %{conn: conn} do

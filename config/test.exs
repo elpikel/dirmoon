@@ -10,7 +10,7 @@ config :dirmoon, Dirmoon.Billing, webhook_secret: "whsec_test_dirmoon"
 config :dirmoon, Dirmoon.Billing.Stripe.HTTP,
   secret_key: "sk_test_dirmoon",
   single_price_id: "price_test_single",
-  monthly_price_id: "price_test_monthly",
+  bundle_price_id: "price_test_bundle",
   req_options: [plug: {Req.Test, Dirmoon.Billing.Stripe.HTTP}]
 
 # In test we don't send emails

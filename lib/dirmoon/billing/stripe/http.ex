@@ -1,13 +1,13 @@
 defmodule Dirmoon.Billing.Stripe.HTTP do
   @moduledoc """
   The Stripe adapter over HTTP (Req): one form-encoded `POST` per call to
-  `/v1/customers`, `/v1/checkout/sessions` or `/v1/billing_portal/sessions`,
+  `/v1/customers` or `/v1/checkout/sessions`,
   with the secret key as a Bearer token and the API version pinned by the
   `Stripe-Version` header. A failed request is not retried here.
 
   Configured by `config :dirmoon, Dirmoon.Billing.Stripe.HTTP` with
   `secret_key`, `single_price_id` (the Single Research's one-off Price),
-  `monthly_price_id` (the Subscription's monthly Price), `api_version`,
+  `bundle_price_id` (the Bundle's one-off Price), `api_version`,
   `base_url`, `automatic_tax` (Stripe Tax on the checkout; off by default)
   and extra `req_options`. The key travels only in the `Authorization`
   header and is never in a result or an error. Stripe's answer is awaited
@@ -15,7 +15,10 @@ defmodule Dirmoon.Billing.Stripe.HTTP do
 
   Creating a Customer sends an `Idempotency-Key` made from the Account id, so
   a repeat within Stripe's 24 hours returns the same Customer instead of a
-  second one. A checkout never sends `payment_method_types` (refused since
+  second one. Every checkout is a one-off payment (`mode=payment`) and names
+  its product in `metadata[product]` (`single_research` or `bundle`), which
+  the paid session's event carries back. A checkout never sends
+  `payment_method_types` (refused since
   `2026-09-30.endive`; the Dashboard's payment methods apply) and asks for no
   post-purchase invoice. With `automatic_tax` on it also sends
   `customer_update[address]=auto`, so the billing address Checkout collects
@@ -33,8 +36,7 @@ defmodule Dirmoon.Billing.Stripe.HTTP do
 
   @default_base_url "https://api.stripe.com"
   @receive_timeout 30_000
-  @checkout_modes %{single_research: "payment", subscription: "subscription"}
-  @price_id_keys %{single_research: :single_price_id, subscription: :monthly_price_id}
+  @price_id_keys %{single_research: :single_price_id, bundle: :bundle_price_id}
 
   @impl Stripe
   def create_customer(%{email: email, account_id: account_id}) do
@@ -52,24 +54,18 @@ defmodule Dirmoon.Billing.Stripe.HTTP do
 
     form =
       [
-        {"mode", Map.fetch!(@checkout_modes, product)},
+        {"mode", "payment"},
         {"customer", request.stripe_customer_id},
         {"client_reference_id", to_string(request.account_id)},
         {"line_items[0][price]", Keyword.fetch!(config, Map.fetch!(@price_id_keys, product))},
         {"line_items[0][quantity]", "1"},
         {"success_url", request.success_url},
-        {"cancel_url", request.cancel_url}
+        {"cancel_url", request.cancel_url},
+        {"metadata[product]", Atom.to_string(product)}
       ] ++ tax_fields(Keyword.get(config, :automatic_tax, false))
 
     "/v1/checkout/sessions"
     |> post(form, [])
-    |> answer(["id", "url"])
-  end
-
-  @impl Stripe
-  def create_portal_session(%{stripe_customer_id: stripe_customer_id, return_url: return_url}) do
-    "/v1/billing_portal/sessions"
-    |> post([{"customer", stripe_customer_id}, {"return_url", return_url}], [])
     |> answer(["id", "url"])
   end
 

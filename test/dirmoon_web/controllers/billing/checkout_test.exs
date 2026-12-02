@@ -25,40 +25,46 @@ defmodule DirmoonWeb.Controllers.Billing.CheckoutTest do
     assert redirected_to(conn) == "https://checkout.stripe.com/c/pay/cs_test_single"
   end
 
-  test "choosing the monthly plan sends the User to Stripe's checkout for the Subscription", %{conn: conn} do
-    %{conn: conn} = log_in_paying_user(conn)
+  test "choosing the Bundle sends the User to Stripe's checkout for the Bundle", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    account_id = account.id
 
-    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :subscription} ->
-      checkout_session("cs_test_monthly")
+    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :bundle, account_id: ^account_id} ->
+      checkout_session("cs_test_bundle")
     end)
 
-    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "subscription"})
+    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "bundle"})
 
-    assert redirected_to(conn) == "https://checkout.stripe.com/c/pay/cs_test_monthly"
+    assert redirected_to(conn) == "https://checkout.stripe.com/c/pay/cs_test_bundle"
   end
 
-  test "a subscriber choosing the monthly plan again is sent back to the plan screen and nothing goes to Stripe",
-       %{conn: conn} do
+  test "an Account that holds a Bundle with researches left can buy another Bundle", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:subscription, account: account, status: "active")
 
-    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "subscription"})
+    insert(:bundle_allowance, account: account)
 
-    assert redirected_to(conn) == ~p"/app/billing"
-    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You already have the monthly plan."
+    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :bundle} ->
+      checkout_session("cs_test_second_bundle")
+    end)
+
+    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "bundle"})
+
+    assert redirected_to(conn) == "https://checkout.stripe.com/c/pay/cs_test_second_bundle"
   end
 
-  test "without Stripe keys on the server the plan screen says payments aren't set up", %{conn: conn} do
-    %{conn: conn} = log_in_paying_user(conn)
-    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn _request -> {:error, :not_configured} end)
+  test "without Stripe keys on the server either checkout says payments aren't set up", %{conn: conn} do
+    for product <- ["single_research", "bundle"] do
+      %{conn: conn} = log_in_paying_user(conn)
+      expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn _request -> {:error, :not_configured} end)
 
-    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "single_research"})
+      conn = post(conn, ~p"/app/billing/checkout", %{"product" => product})
 
-    assert redirected_to(conn) == ~p"/app/billing"
-    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Payments aren't set up yet."
+      assert redirected_to(conn) == ~p"/app/billing"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Payments aren't set up yet."
+    end
   end
 
-  test "when Stripe refuses the checkout the plan screen says it didn't work, without Stripe's details",
+  test "when Stripe refuses the checkout the Billing screen says it didn't work, without Stripe's details",
        %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
@@ -66,13 +72,23 @@ defmodule DirmoonWeb.Controllers.Billing.CheckoutTest do
       {:error, {:stripe_refused, %{status: 400, body: %{"error" => %{"message" => "No such price"}}}}}
     end)
 
+    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "bundle"})
+
+    assert redirected_to(conn) == ~p"/app/billing"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "That didn't work. Please try again."
+  end
+
+  test "the monthly plan is no longer sold: choosing it is sent back to the Billing screen and nothing goes to Stripe",
+       %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
+
     conn = post(conn, ~p"/app/billing/checkout", %{"product" => "subscription"})
 
     assert redirected_to(conn) == ~p"/app/billing"
     assert Phoenix.Flash.get(conn.assigns.flash, :error) == "That didn't work. Please try again."
   end
 
-  test "an unknown product is sent back to the plan screen and nothing goes to Stripe", %{conn: conn} do
+  test "an unknown product is sent back to the Billing screen and nothing goes to Stripe", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     conn = post(conn, ~p"/app/billing/checkout", %{"product" => "free_month"})
@@ -81,7 +97,7 @@ defmodule DirmoonWeb.Controllers.Billing.CheckoutTest do
     assert Phoenix.Flash.get(conn.assigns.flash, :error) == "That didn't work. Please try again."
   end
 
-  test "a checkout without a product is sent back to the plan screen and nothing goes to Stripe", %{conn: conn} do
+  test "a checkout without a product is sent back to the Billing screen and nothing goes to Stripe", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
 
     conn = post(conn, ~p"/app/billing/checkout", %{})
@@ -90,10 +106,19 @@ defmodule DirmoonWeb.Controllers.Billing.CheckoutTest do
     assert Phoenix.Flash.get(conn.assigns.flash, :error) == "That didn't work. Please try again."
   end
 
-  test "a signed-out visitor is sent to sign in and nothing goes to Stripe", %{conn: conn} do
-    conn = post(conn, ~p"/app/billing/checkout", %{"product" => "single_research"})
+  test "there is no customer portal: posting to its old address finds no route", %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
 
-    assert redirected_to(conn) == ~p"/users/log-in"
+    assert Phoenix.Router.route_info(DirmoonWeb.Router, "POST", "/app/billing/portal", "localhost") == :error
+    assert conn |> post("/app/billing/portal") |> response(404)
+  end
+
+  test "a signed-out visitor is sent to sign in and nothing goes to Stripe", %{conn: conn} do
+    for product <- ["single_research", "bundle"] do
+      conn = post(conn, ~p"/app/billing/checkout", %{"product" => product})
+
+      assert redirected_to(conn) == ~p"/users/log-in"
+    end
   end
 
   defp log_in_paying_user(conn) do

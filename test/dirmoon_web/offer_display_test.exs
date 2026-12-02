@@ -11,29 +11,33 @@ defmodule DirmoonWeb.OfferDisplayTest do
              price: "$12",
              price_note: "paid once",
              summary: "One validation",
+             validity: "Never expires",
              details: "To try dirmoon. It never expires."
            }
   end
 
-  test "the monthly plan shows the monthly price and its researches a month, which don't carry over" do
-    offer = offer(%{monthly_price: "59", monthly_researches: 8})
+  test "the Bundle shows its price paid once, its researches and the months they stay valid from the day of payment" do
+    offer = offer(%{bundle_price: "59", bundle_researches: 8, bundle_valid_months: 4})
 
-    assert OfferDisplay.monthly_plan(offer) == %{
-             name: "Monthly plan",
+    assert OfferDisplay.bundle(offer) == %{
+             name: "Bundle of 8 researches",
              price: "$59",
-             price_note: "a month",
-             summary: "8 validations a month",
-             details: "8 researches a month. Researches you don't use in a month don't carry over."
+             price_note: "paid once",
+             summary: "8 validations",
+             validity: "Valid for 4 months",
+             details:
+               "8 researches, valid for 4 months from the day you pay. Researches you haven't used by then are lost."
            }
   end
 
-  test "a monthly plan of one research a month says it in the singular" do
-    offer = offer(%{monthly_researches: 1})
+  test "a Bundle of one research valid for one month says both in the singular" do
+    offer = offer(%{bundle_researches: 1, bundle_valid_months: 1})
 
-    assert OfferDisplay.monthly_plan(offer).summary == "1 validation a month"
+    assert %{name: "Bundle of 1 research", summary: "1 validation", validity: "Valid for 1 month"} =
+             OfferDisplay.bundle(offer)
 
-    assert OfferDisplay.monthly_plan(offer).details ==
-             "1 research a month. A research you don't use in a month doesn't carry over."
+    assert OfferDisplay.bundle(offer).details ==
+             "1 research, valid for 1 month from the day you pay. A research you haven't used by then is lost."
   end
 
   test "a research includes up to its cap of competitor price checks, and nothing about briefs" do
@@ -52,8 +56,9 @@ defmodule DirmoonWeb.OfferDisplayTest do
     Map.merge(
       %{
         single_price: "10",
-        monthly_price: "49",
-        monthly_researches: 10,
+        bundle_price: "49",
+        bundle_researches: 10,
+        bundle_valid_months: 6,
         briefs_per_research: 3,
         price_checks_per_research: 3
       },

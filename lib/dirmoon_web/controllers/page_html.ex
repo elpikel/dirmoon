@@ -20,9 +20,9 @@ defmodule DirmoonWeb.PageHTML do
   `site_nav/1`.
 
   The pricing section shows the two ways to pay, one research and the
-  monthly plan. Every price and number in it
+  Bundle, each paid once. Every price and number in it
   comes from `Dirmoon.Billing.offer/0` (the `Dirmoon.Billing` config) and
-  its words from `DirmoonWeb.OfferDisplay`, as on the plan screen; paying
+  its words from `DirmoonWeb.OfferDisplay`, as on the Billing screen; paying
   happens later, on Stripe, once signed in.
 
   See the `page_html` directory for all templates available.
@@ -399,7 +399,7 @@ defmodule DirmoonWeb.PageHTML do
     assigns =
       assign(assigns,
         single_research: OfferDisplay.single_research(offer),
-        monthly_plan: OfferDisplay.monthly_plan(offer)
+        bundle: OfferDisplay.bundle(offer)
       )
 
     ~H"""
@@ -408,7 +408,7 @@ defmodule DirmoonWeb.PageHTML do
       class="grid w-full max-w-[760px] gap-12 sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-line"
     >
       <.pricing_option id={"#{@id}-single-research"} option={@single_research} />
-      <.pricing_option id={"#{@id}-monthly-plan"} option={@monthly_plan} />
+      <.pricing_option id={"#{@id}-bundle"} option={@bundle} />
     </div>
     """
   end
@@ -419,15 +419,19 @@ defmodule DirmoonWeb.PageHTML do
   defp pricing_option(assigns) do
     ~H"""
     <article id={@id} class="flex flex-col items-center gap-3 sm:px-8">
-      <p
-        id={"#{@id}-price"}
-        class="m-0 text-[clamp(50px,5.8vw,72px)] leading-none font-extrabold tracking-[-0.045em] text-ink"
-      >
-        {@option.price}
+      <p class="m-0 flex flex-col items-center gap-1">
+        <span
+          id={"#{@id}-price"}
+          class="text-[clamp(50px,5.8vw,72px)] leading-none font-extrabold tracking-[-0.045em] text-ink"
+        >
+          {@option.price}
+        </span>
+        <span data-part="price-note" class="text-[15px] text-body">{@option.price_note}</span>
       </p>
       <h3 class="m-0 text-[clamp(22px,2.4vw,30px)] leading-[1.1] font-extrabold tracking-[-0.03em] text-ink">
         {@option.summary}
       </h3>
+      <p id={"#{@id}-validity"} class="m-0 text-[16px] text-body">{@option.validity}</p>
     </article>
     """
   end

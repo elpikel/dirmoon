@@ -14,7 +14,7 @@ defmodule Dirmoon.Billing.Stripe.HTTPAutomaticTaxTest do
     end)
 
     HTTP.create_checkout_session(%{
-      product: :single_research,
+      product: :bundle,
       stripe_customer_id: "cus_test_tax",
       account_id: 5,
       success_url: "https://dirmoon.example/app/billing?paid=1",

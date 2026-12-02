@@ -1,7 +1,7 @@
 defmodule Dirmoon.Billing.Stripe do
   @moduledoc """
-  The seam to Stripe: its Customer for an Account, its hosted Checkout and
-  its customer portal (ADR-0004). The adapter is chosen by `config :dirmoon,
+  The seam to Stripe: its Customer for an Account and its hosted Checkout
+  (ADR-0004). The adapter is chosen by `config :dirmoon,
   :stripe_adapter`: `Dirmoon.Billing.Stripe.HTTP` when the secret key and both
   Price ids are set, else `Dirmoon.Billing.Stripe.NotConfigured`.
 
@@ -11,12 +11,10 @@ defmodule Dirmoon.Billing.Stripe do
     * `create_customer/1`: `%{id: "cus_…"}`, the Customer's id
     * `create_checkout_session/1`: `%{id: "cs_…", url: url}`, the Checkout
       Session and the address of Stripe's checkout page to send the User to
-    * `create_portal_session/1`: `%{id: "bps_…", url: url}`, the portal
-      session and its short-lived address
 
-  A checkout is for a `:single_research` (a one-off payment) or a
-  `:subscription` (the monthly plan); the adapter knows which Stripe Price
-  each one is. `success_url` may hold Stripe's literal
+  A checkout is for a `:single_research` or a `:bundle` (ADR-0005), each a
+  one-off payment; the adapter knows which Stripe Price each one is and
+  names the product in the session's metadata. `success_url` may hold Stripe's literal
   `{CHECKOUT_SESSION_ID}`, which Stripe fills in on the way back.
 
   Errors: `:not_configured` (no keys), `{:stripe_refused, %{status:, type:,
@@ -26,7 +24,7 @@ defmodule Dirmoon.Billing.Stripe do
   `{:stripe_unreachable, message}` when the request never got an answer.
   """
 
-  @type product :: :single_research | :subscription
+  @type product :: :single_research | :bundle
   @type account_details :: %{email: String.t(), account_id: pos_integer()}
   @type checkout_request :: %{
           product: product(),
@@ -35,7 +33,6 @@ defmodule Dirmoon.Billing.Stripe do
           success_url: String.t(),
           cancel_url: String.t()
         }
-  @type portal_request :: %{stripe_customer_id: String.t(), return_url: String.t()}
   @type error ::
           :not_configured
           | {:stripe_refused, %{status: pos_integer(), type: String.t() | nil, code: String.t() | nil}}
@@ -45,7 +42,6 @@ defmodule Dirmoon.Billing.Stripe do
 
   @callback create_customer(account_details()) :: answer(%{id: String.t()})
   @callback create_checkout_session(checkout_request()) :: answer(%{id: String.t(), url: String.t()})
-  @callback create_portal_session(portal_request()) :: answer(%{id: String.t(), url: String.t()})
 
   @doc "Creates the Stripe Customer for an Account, with the User's email."
   @spec create_customer(account_details()) :: answer(%{id: String.t()})
@@ -54,13 +50,8 @@ defmodule Dirmoon.Billing.Stripe do
 
   @doc "Creates a Checkout Session for one product, for the Account's Stripe Customer."
   @spec create_checkout_session(checkout_request()) :: answer(%{id: String.t(), url: String.t()})
-  def create_checkout_session(%{product: product} = request) when product in [:single_research, :subscription],
+  def create_checkout_session(%{product: product} = request) when product in [:single_research, :bundle],
     do: adapter().create_checkout_session(request)
-
-  @doc "Creates a customer portal session for the Account's Stripe Customer."
-  @spec create_portal_session(portal_request()) :: answer(%{id: String.t(), url: String.t()})
-  def create_portal_session(%{stripe_customer_id: stripe_customer_id} = request) when is_binary(stripe_customer_id),
-    do: adapter().create_portal_session(request)
 
   defp adapter, do: Application.fetch_env!(:dirmoon, :stripe_adapter)
 end

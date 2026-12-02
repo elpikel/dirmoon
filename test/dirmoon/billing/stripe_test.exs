@@ -5,7 +5,13 @@ defmodule Dirmoon.Billing.StripeTest do
 
   alias Dirmoon.Billing.Stripe
 
-  @stripe_variables ["STRIPE_SECRET_KEY", "STRIPE_PRICE_SINGLE", "STRIPE_PRICE_MONTHLY", "STRIPE_WEBHOOK_SECRET"]
+  @stripe_variables [
+    "STRIPE_SECRET_KEY",
+    "STRIPE_PRICE_SINGLE",
+    "STRIPE_PRICE_BUNDLE",
+    "STRIPE_PRICE_MONTHLY",
+    "STRIPE_WEBHOOK_SECRET"
+  ]
 
   test "creating a Customer goes to the configured adapter" do
     request = %{email: "owner@dirmoon.example", account_id: 3}
@@ -16,7 +22,7 @@ defmodule Dirmoon.Billing.StripeTest do
 
   test "creating a checkout goes to the configured adapter" do
     request = %{
-      product: :subscription,
+      product: :bundle,
       stripe_customer_id: "cus_test_1",
       account_id: 3,
       success_url: "https://dirmoon.example/app/billing?paid=1",
@@ -28,16 +34,6 @@ defmodule Dirmoon.Billing.StripeTest do
     end)
 
     assert {:ok, %{result: %{id: "cs_test_1"}}} = Stripe.create_checkout_session(request)
-  end
-
-  test "creating a portal session goes to the configured adapter" do
-    request = %{stripe_customer_id: "cus_test_1", return_url: "https://dirmoon.example/app/billing"}
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 1, fn ^request ->
-      {:ok, %{result: %{id: "bps_test_1", url: "https://billing.stripe.com/p/session/test_1"}, raw: %{}}}
-    end)
-
-    assert {:ok, %{result: %{id: "bps_test_1"}}} = Stripe.create_portal_session(request)
   end
 
   test "without keys every environment uses the not-configured adapter with automatic tax off" do
@@ -54,7 +50,7 @@ defmodule Dirmoon.Billing.StripeTest do
       runtime_config(%{
         "STRIPE_SECRET_KEY" => "sk_test_env",
         "STRIPE_PRICE_SINGLE" => "price_env_single",
-        "STRIPE_PRICE_MONTHLY" => "price_env_monthly"
+        "STRIPE_PRICE_BUNDLE" => "price_env_bundle"
       })
 
     assert get_in(config, [:dirmoon, :stripe_adapter]) == Stripe.HTTP
@@ -62,12 +58,29 @@ defmodule Dirmoon.Billing.StripeTest do
     assert get_in(config, [:dirmoon, Stripe.HTTP]) == [
              secret_key: "sk_test_env",
              single_price_id: "price_env_single",
-             monthly_price_id: "price_env_monthly"
+             bundle_price_id: "price_env_bundle"
            ]
   end
 
-  test "a missing price keeps the not-configured adapter" do
+  test "without the Bundle's price the not-configured adapter stays" do
     config = runtime_config(%{"STRIPE_SECRET_KEY" => "sk_test_env", "STRIPE_PRICE_SINGLE" => "price_env_single"})
+
+    assert get_in(config, [:dirmoon, :stripe_adapter]) == nil
+  end
+
+  test "without the Single Research's price the not-configured adapter stays" do
+    config = runtime_config(%{"STRIPE_SECRET_KEY" => "sk_test_env", "STRIPE_PRICE_BUNDLE" => "price_env_bundle"})
+
+    assert get_in(config, [:dirmoon, :stripe_adapter]) == nil
+  end
+
+  test "the old monthly price variable no longer stands in for the Bundle's price" do
+    config =
+      runtime_config(%{
+        "STRIPE_SECRET_KEY" => "sk_test_env",
+        "STRIPE_PRICE_SINGLE" => "price_env_single",
+        "STRIPE_PRICE_MONTHLY" => "price_env_monthly"
+      })
 
     assert get_in(config, [:dirmoon, :stripe_adapter]) == nil
   end
@@ -77,7 +90,7 @@ defmodule Dirmoon.Billing.StripeTest do
       runtime_config(%{
         "STRIPE_SECRET_KEY" => "",
         "STRIPE_PRICE_SINGLE" => "price_env_single",
-        "STRIPE_PRICE_MONTHLY" => "price_env_monthly"
+        "STRIPE_PRICE_BUNDLE" => "price_env_bundle"
       })
 
     assert get_in(config, [:dirmoon, :stripe_adapter]) == nil

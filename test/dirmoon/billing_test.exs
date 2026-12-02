@@ -9,13 +9,11 @@ defmodule Dirmoon.BillingTest do
   alias Dirmoon.Accounts.Scope
   alias Dirmoon.Billing
   alias Dirmoon.Billing.Allowance
-  alias Dirmoon.Billing.Subscription
 
   @checkout_urls %{
     success_url: "https://dirmoon.example/app/billing?paid=1&session_id={CHECKOUT_SESSION_ID}",
     cancel_url: "https://dirmoon.example/app/billing"
   }
-  @portal_return_url "https://dirmoon.example/app/billing"
 
   test "an Account with Unpaid Access has unlimited researches left" do
     account = insert(:account, unpaid_access: true)
@@ -32,30 +30,30 @@ defmodule Dirmoon.BillingTest do
   test "researches left are the valid Allowances' researches minus the runs that spent them" do
     account = insert(:account, unpaid_access: false)
 
-    month =
-      insert(:allowance, account: account, source: :subscription_month, researches: 10, valid_until: days_from_now(20))
+    bundle =
+      insert(:bundle_allowance, account: account, researches: 10, valid_until: days_from_now(20))
 
     insert(:allowance, account: account, source: :single_research, researches: 1)
-    insert(:run, account: account, allowance: month)
-    insert(:run, account: account, allowance: month)
+    insert(:run, account: account, allowance: bundle)
+    insert(:run, account: account, allowance: bundle)
     insert(:run, account: account, allowance: nil)
 
     assert Billing.researches_left(scope_for(account)) == 9
   end
 
-  test "a Subscription month's unused researches no longer count once the month has ended" do
+  test "a Bundle's unused researches no longer count once it has ended" do
     account = insert(:account, unpaid_access: false)
 
-    ended_month =
+    ended_bundle =
       insert(:allowance,
         account: account,
-        source: :subscription_month,
+        source: :bundle,
         researches: 10,
         valid_from: days_from_now(-40),
         valid_until: days_from_now(-10)
       )
 
-    insert(:run, account: account, allowance: ended_month)
+    insert(:run, account: account, allowance: ended_bundle)
     insert(:allowance, account: account, source: :single_research, researches: 1, valid_until: nil)
 
     assert Billing.researches_left(scope_for(account)) == 1
@@ -67,7 +65,7 @@ defmodule Dirmoon.BillingTest do
 
     insert(:allowance,
       account: ended_account,
-      source: :subscription_month,
+      source: :bundle,
       researches: 10,
       valid_from: days_from_now(-30),
       valid_until: seconds_from_now(-1)
@@ -75,7 +73,7 @@ defmodule Dirmoon.BillingTest do
 
     insert(:allowance,
       account: ending_account,
-      source: :subscription_month,
+      source: :bundle,
       researches: 10,
       valid_from: days_from_now(-30),
       valid_until: seconds_from_now(60)
@@ -104,7 +102,7 @@ defmodule Dirmoon.BillingTest do
 
     insert(:allowance,
       account: account,
-      source: :subscription_month,
+      source: :bundle,
       researches: 10,
       valid_from: days_from_now(2),
       valid_until: days_from_now(32)
@@ -128,14 +126,14 @@ defmodule Dirmoon.BillingTest do
 
     assert {:ok, %Allowance{} = allowance} =
              Billing.add_allowance(account, %{
-               source: :subscription_month,
+               source: :bundle,
                researches: 10,
                valid_from: valid_from,
                valid_until: valid_until,
                stripe_reference: reference
              })
 
-    assert %Allowance{account_id: account_id, source: :subscription_month, researches: 10} =
+    assert %Allowance{account_id: account_id, source: :bundle, researches: 10} =
              Repo.get!(Allowance, allowance.id)
 
     assert account_id == account.id
@@ -175,14 +173,14 @@ defmodule Dirmoon.BillingTest do
     assert Repo.aggregate(Allowance, :count) == 0
   end
 
-  test "the offer gives the configured prices, the month's researches and the Research Caps" do
-    assert Billing.offer() == %{
-             single_price: "10",
-             monthly_price: "49",
-             monthly_researches: 10,
-             briefs_per_research: 3,
-             price_checks_per_research: 3
-           }
+  test "the offer gives the configured prices, the Bundle's researches and months, and the Research Caps" do
+    configured = Application.fetch_env!(:dirmoon, Billing)
+
+    offer_keys =
+      ~w(single_price bundle_price bundle_researches bundle_valid_months briefs_per_research price_checks_per_research)a
+
+    assert Billing.offer() == configured |> Keyword.take(offer_keys) |> Map.new()
+    assert map_size(Billing.offer()) == length(offer_keys)
   end
 
   test "the owner's switch marks and unmarks a User's Account Unpaid Access" do
@@ -213,24 +211,75 @@ defmodule Dirmoon.BillingTest do
     assert allowance_id == single.id
   end
 
-  test "spending a research picks the Subscription month before an unused Single Research" do
+  test "spending a research picks the Bundle before an unused Single Research" do
     account = insert(:account, unpaid_access: false)
     insert(:allowance, account: account, source: :single_research, researches: 1, valid_from: days_from_now(-60))
 
-    month =
-      insert(:allowance, account: account, source: :subscription_month, researches: 10, valid_until: days_from_now(20))
+    bundle =
+      insert(:bundle_allowance, account: account, researches: 10, valid_until: days_from_now(20))
 
     assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
-    assert allowance_id == month.id
+    assert allowance_id == bundle.id
   end
 
-  test "spending a research picks the oldest Single Research when the month has none left" do
+  test "spending a research picks the Bundle that ends soonest, even when it was bought later" do
     account = insert(:account, unpaid_access: false)
 
-    month =
-      insert(:allowance, account: account, source: :subscription_month, researches: 1, valid_until: days_from_now(20))
+    insert(:bundle_allowance,
+      account: account,
+      researches: 10,
+      valid_from: days_from_now(-30),
+      valid_until: days_from_now(100)
+    )
 
-    insert(:run, account: account, allowance: month)
+    ending_sooner =
+      insert(:bundle_allowance,
+        account: account,
+        researches: 10,
+        valid_from: days_from_now(-5),
+        valid_until: days_from_now(20)
+      )
+
+    assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
+    assert allowance_id == ending_sooner.id
+  end
+
+  test "spending a research picks a Bundle over a Single Research bought before it" do
+    account = insert(:account, unpaid_access: false)
+    insert(:allowance, account: account, source: :single_research, researches: 1, valid_from: days_from_now(-60))
+    bundle = insert(:bundle_allowance, account: account, valid_from: days_from_now(-1))
+
+    assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
+    assert allowance_id == bundle.id
+  end
+
+  test "spending a research picks the older of two Bundles that end at the same moment" do
+    account = insert(:account, unpaid_access: false)
+    ends_at = days_from_now(40)
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(-2), valid_until: ends_at)
+    older = insert(:bundle_allowance, account: account, valid_from: days_from_now(-9), valid_until: ends_at)
+
+    assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
+    assert allowance_id == older.id
+  end
+
+  test "spending a research passes over a Bundle ending sooner whose researches are all spent" do
+    account = insert(:account, unpaid_access: false)
+    used_up = insert(:bundle_allowance, account: account, researches: 1, valid_until: days_from_now(10))
+    insert(:run, account: account, allowance: used_up)
+    later = insert(:bundle_allowance, account: account, valid_until: days_from_now(90))
+
+    assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
+    assert allowance_id == later.id
+  end
+
+  test "spending a research picks the oldest Single Research when the Bundle has none left" do
+    account = insert(:account, unpaid_access: false)
+
+    bundle =
+      insert(:bundle_allowance, account: account, researches: 1, valid_until: days_from_now(20))
+
+    insert(:run, account: account, allowance: bundle)
     insert(:allowance, account: account, source: :single_research, valid_from: days_from_now(-2))
     oldest = insert(:allowance, account: account, source: :single_research, valid_from: days_from_now(-9))
 
@@ -238,12 +287,12 @@ defmodule Dirmoon.BillingTest do
     assert allowance_id == oldest.id
   end
 
-  test "spending a research skips an ended month and an Allowance that starts later" do
+  test "spending a research skips an ended Bundle and an Allowance that starts later" do
     account = insert(:account, unpaid_access: false)
 
     insert(:allowance,
       account: account,
-      source: :subscription_month,
+      source: :bundle,
       researches: 10,
       valid_from: days_from_now(-40),
       valid_until: days_from_now(-10)
@@ -251,7 +300,7 @@ defmodule Dirmoon.BillingTest do
 
     insert(:allowance,
       account: account,
-      source: :subscription_month,
+      source: :bundle,
       researches: 10,
       valid_from: days_from_now(2),
       valid_until: days_from_now(32)
@@ -335,6 +384,90 @@ defmodule Dirmoon.BillingTest do
     end
   end
 
+  test "researches by end date sum the Allowances ending on the same day and those with no end, soonest first" do
+    account = insert(:account, unpaid_access: false)
+    ends_sooner = days_from_now(20)
+    ends_later = days_from_now(150)
+    insert(:bundle_allowance, account: account, researches: 7, valid_until: ends_later)
+    insert(:allowance, account: account, source: :single_research, researches: 1)
+    insert(:bundle_allowance, account: account, researches: 3, valid_until: ends_sooner)
+    insert(:allowance, account: account, source: :single_research, researches: 1)
+    insert(:bundle_allowance, account: account, researches: 2, valid_until: ends_sooner)
+
+    assert Billing.researches_by_expiry(scope_for(account)) == [
+             %{researches_left: 5, valid_until: DateTime.to_date(ends_sooner)},
+             %{researches_left: 7, valid_until: DateTime.to_date(ends_later)},
+             %{researches_left: 2, valid_until: nil}
+           ]
+  end
+
+  test "researches by end date sum the Bundles ending on the same UTC day at different times into one row" do
+    account = insert(:account, unpaid_access: false)
+    end_day = Date.add(Date.utc_today(), 30)
+    morning = insert(:bundle_allowance, account: account, valid_until: utc_time_on(end_day, ~T[09:00:00]))
+    evening = insert(:bundle_allowance, account: account, valid_until: utc_time_on(end_day, ~T[17:00:00]))
+
+    assert Billing.researches_by_expiry(scope_for(account)) == [
+             %{researches_left: morning.researches + evening.researches, valid_until: end_day}
+           ]
+  end
+
+  test "researches by end date keep apart Bundles ending either side of UTC midnight" do
+    account = insert(:account, unpaid_access: false)
+    end_day = Date.add(Date.utc_today(), 30)
+    next_day = Date.add(end_day, 1)
+    before_midnight = insert(:bundle_allowance, account: account, valid_until: utc_time_on(end_day, ~T[23:30:00]))
+    after_midnight = insert(:bundle_allowance, account: account, valid_until: utc_time_on(next_day, ~T[00:30:00]))
+
+    assert Billing.researches_by_expiry(scope_for(account)) == [
+             %{researches_left: before_midnight.researches, valid_until: end_day},
+             %{researches_left: after_midnight.researches, valid_until: next_day}
+           ]
+  end
+
+  test "researches by end date count only what a partly spent Bundle has left" do
+    account = insert(:account, unpaid_access: false)
+    bundle = insert(:bundle_allowance, account: account)
+    insert_list(3, :run, account: account, allowance: bundle)
+
+    assert Billing.researches_by_expiry(scope_for(account)) == [
+             %{researches_left: bundle.researches - 3, valid_until: DateTime.to_date(bundle.valid_until)}
+           ]
+  end
+
+  test "researches by end date leave out an Allowance whose researches are all spent" do
+    account = insert(:account, unpaid_access: false)
+    used_up = insert(:bundle_allowance, account: account, researches: 1, valid_until: days_from_now(10))
+    insert(:run, account: account, allowance: used_up)
+    single = insert(:allowance, account: account, researches: 1)
+    insert(:run, account: account, allowance: single)
+
+    assert Billing.researches_by_expiry(scope_for(account)) == []
+  end
+
+  test "researches by end date leave out a Bundle that has ended and one that starts later" do
+    account = insert(:account, unpaid_access: false)
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(-40), valid_until: days_from_now(-10))
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(2), valid_until: days_from_now(32))
+
+    assert Billing.researches_by_expiry(scope_for(account)) == []
+  end
+
+  test "researches by end date are empty for an Account with Unpaid Access" do
+    account = insert(:account, unpaid_access: true)
+    insert(:bundle_allowance, account: account)
+
+    assert Billing.researches_by_expiry(scope_for(account)) == []
+  end
+
+  test "researches by end date never include another Account's Allowances" do
+    account = insert(:account, unpaid_access: false)
+    insert(:bundle_allowance, account: insert(:account, unpaid_access: false))
+    insert(:allowance, account: insert(:account, unpaid_access: false))
+
+    assert Billing.researches_by_expiry(scope_for(account)) == []
+  end
+
   test "a run below its Brief cap may start another Brief" do
     run = insert(:run)
     insert_list(Billing.offer().briefs_per_research - 1, :page, run: run, status: :ready)
@@ -411,19 +544,32 @@ defmodule Dirmoon.BillingTest do
     assert Repo.get!(Account, account.id).stripe_customer_id == created_id
   end
 
-  test "subscribing sends the User to the monthly plan's checkout" do
+  test "buying a Bundle sends the User to the Bundle's checkout" do
     account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
     stripe_customer_id = account.stripe_customer_id
 
     expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{
-                                                                 product: :subscription,
+                                                                 product: :bundle,
                                                                  stripe_customer_id: ^stripe_customer_id
                                                                } ->
-      checkout_session("cs_test_monthly")
+      checkout_session("cs_test_bundle")
     end)
 
-    assert Billing.checkout_url(scope_for(account), :subscription, @checkout_urls) ==
-             {:ok, "https://checkout.stripe.com/c/pay/cs_test_monthly"}
+    assert Billing.checkout_url(scope_for(account), :bundle, @checkout_urls) ==
+             {:ok, "https://checkout.stripe.com/c/pay/cs_test_bundle"}
+  end
+
+  test "an Account that holds a Bundle with researches left can buy another Bundle" do
+    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
+
+    insert(:bundle_allowance, account: account)
+
+    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :bundle} ->
+      checkout_session("cs_test_second_bundle")
+    end)
+
+    assert Billing.checkout_url(scope_for(account), :bundle, @checkout_urls) ==
+             {:ok, "https://checkout.stripe.com/c/pay/cs_test_second_bundle"}
   end
 
   test "an Account that has been to checkout keeps its Stripe Customer" do
@@ -454,7 +600,7 @@ defmodule Dirmoon.BillingTest do
 
     {:ok, _first_url} = Billing.checkout_url(scope, :single_research, @checkout_urls)
 
-    assert {:ok, _second_url} = Billing.checkout_url(scope, :subscription, @checkout_urls)
+    assert {:ok, _second_url} = Billing.checkout_url(scope, :bundle, @checkout_urls)
   end
 
   test "when another checkout stored a Stripe Customer first, that one stays and is the one checked out" do
@@ -493,40 +639,6 @@ defmodule Dirmoon.BillingTest do
     assert_received {:in_transaction, false}
   end
 
-  test "managing the plan sends the User to Stripe's portal for the Account's Stripe Customer" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    stripe_customer_id = account.stripe_customer_id
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 1, fn request ->
-      assert request == %{stripe_customer_id: stripe_customer_id, return_url: @portal_return_url}
-      {:ok, %{result: %{id: "bps_test_1", url: "https://billing.stripe.com/p/session/test_1"}, raw: %{}}}
-    end)
-
-    assert Billing.portal_url(scope_for(account), @portal_return_url) ==
-             {:ok, "https://billing.stripe.com/p/session/test_1"}
-  end
-
-  test "managing the plan uses the Stripe Customer stored after the screen was opened" do
-    account = insert(:account, unpaid_access: false)
-    scope = scope_for(account)
-    stripe_customer_id = unique_stripe_customer_id()
-    account |> change(stripe_customer_id: stripe_customer_id) |> Repo.update!()
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 1, fn %{stripe_customer_id: ^stripe_customer_id} ->
-      {:ok, %{result: %{id: "bps_test_2", url: "https://billing.stripe.com/p/session/test_2"}, raw: %{}}}
-    end)
-
-    assert {:ok, _url} = Billing.portal_url(scope, @portal_return_url)
-  end
-
-  test "an Account that has never been to checkout has no plan to manage" do
-    account = insert(:account, unpaid_access: false)
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 0, fn _request -> flunk("Stripe was asked") end)
-
-    assert Billing.portal_url(scope_for(account), @portal_return_url) == {:error, :no_stripe_customer}
-  end
-
   test "without Stripe configured a checkout fails as not configured and stores nothing" do
     account = insert(:account, unpaid_access: false)
 
@@ -535,14 +647,6 @@ defmodule Dirmoon.BillingTest do
 
     assert Billing.checkout_url(scope_for(account), :single_research, @checkout_urls) == {:error, :not_configured}
     assert Repo.get!(Account, account.id).stripe_customer_id == nil
-  end
-
-  test "without Stripe configured managing the plan fails as not configured" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 1, fn _request -> {:error, :not_configured} end)
-
-    assert Billing.portal_url(scope_for(account), @portal_return_url) == {:error, :not_configured}
   end
 
   test "a checkout Stripe refuses returns Stripe's refusal, keeping the Customer already created" do
@@ -556,7 +660,7 @@ defmodule Dirmoon.BillingTest do
 
     expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn _request -> {:error, refusal} end)
 
-    assert Billing.checkout_url(scope_for(account), :subscription, @checkout_urls) == {:error, refusal}
+    assert Billing.checkout_url(scope_for(account), :bundle, @checkout_urls) == {:error, refusal}
     assert Repo.get!(Account, account.id).stripe_customer_id == created_id
   end
 
@@ -571,58 +675,6 @@ defmodule Dirmoon.BillingTest do
     assert Repo.get!(Account, account.id).stripe_customer_id == nil
   end
 
-  test "a portal session Stripe refuses returns the refusal" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    refusal = {:stripe_refused, %{status: 500, type: "api_error", code: nil}}
-
-    expect(Dirmoon.StripeMock, :create_portal_session, 1, fn _request -> {:error, refusal} end)
-
-    assert Billing.portal_url(scope_for(account), @portal_return_url) == {:error, refusal}
-  end
-
-  test "an Account's Subscription is the one Stripe's events stored for it" do
-    subscription = insert(:subscription)
-    insert(:subscription)
-
-    assert %Subscription{id: id} = Billing.subscription(scope_for(subscription.account))
-    assert id == subscription.id
-  end
-
-  test "an Account that never subscribed has no Subscription" do
-    assert Billing.subscription(scope_for(insert(:account, unpaid_access: false))) == nil
-  end
-
-  test "subscribing again while the Subscription still runs is refused before asking Stripe" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    insert(:subscription, account: account, status: "past_due")
-
-    assert Billing.checkout_url(scope_for(account), :subscription, @checkout_urls) == {:error, :already_subscribed}
-  end
-
-  test "a subscriber can still buy a Single Research" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    insert(:subscription, account: account, status: "active")
-
-    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :single_research} ->
-      checkout_session("cs_test_single_for_subscriber")
-    end)
-
-    assert Billing.checkout_url(scope_for(account), :single_research, @checkout_urls) ==
-             {:ok, "https://checkout.stripe.com/c/pay/cs_test_single_for_subscriber"}
-  end
-
-  test "an Account whose Subscription was canceled can subscribe again" do
-    account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    insert(:subscription, account: account, status: "canceled")
-
-    expect(Dirmoon.StripeMock, :create_checkout_session, 1, fn %{product: :subscription} ->
-      checkout_session("cs_test_monthly_again")
-    end)
-
-    assert Billing.checkout_url(scope_for(account), :subscription, @checkout_urls) ==
-             {:ok, "https://checkout.stripe.com/c/pay/cs_test_monthly_again"}
-  end
-
   test "a subscriber hears when a paid Single Research is added to their Account" do
     account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
     Billing.subscribe(scope_for(account))
@@ -633,11 +685,11 @@ defmodule Dirmoon.BillingTest do
     assert_receive {:billing_updated, ^account_id}
   end
 
-  test "a subscriber hears when a Subscription event is written for their Account" do
+  test "a subscriber hears when a paid Bundle is added to their Account" do
     account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
     Billing.subscribe(scope_for(account))
 
-    assert Billing.handle_event(event("customer.subscription.created", subscription_object(account, %{}))) == :ok
+    assert Billing.handle_event(event("checkout.session.completed", bundle_session(account))) == :ok
 
     account_id = account.id
     assert_receive {:billing_updated, ^account_id}
@@ -654,16 +706,18 @@ defmodule Dirmoon.BillingTest do
     refute_received {:billing_updated, _account_id}
   end
 
-  test "a late Subscription event that changes nothing tells no one" do
+  test "a Subscription or invoice event tells no one" do
     account = insert(:account, unpaid_access: false, stripe_customer_id: unique_stripe_customer_id())
-    stored = insert(:subscription, account: account, status: "canceled", stripe_updated_at: seconds_from_now(-60))
-    late = subscription_object(account, %{"id" => stored.stripe_subscription_id, "status" => "active"})
     Billing.subscribe(scope_for(account))
+    subscription = subscription_object(account, %{})
 
-    assert Billing.handle_event(event("customer.subscription.updated", late, unix_from_now(-3600))) == :ok
+    assert Billing.handle_event(event("customer.subscription.updated", subscription)) == :ok
+
+    assert Billing.handle_event(
+             event("invoice.paid", %{"id" => unique_stripe_invoice_id(), "customer" => account.stripe_customer_id})
+           ) == :ok
 
     refute_received {:billing_updated, _account_id}
-    assert %Subscription{status: "canceled"} = Billing.subscription(scope_for(account))
   end
 
   test "an event for another Account's Customer tells this Account's subscribers nothing" do
@@ -730,6 +784,8 @@ defmodule Dirmoon.BillingTest do
   end
 
   defp days_from_now(days), do: :second |> DateTime.utc_now() |> DateTime.shift(day: days)
+
+  defp utc_time_on(date, time), do: DateTime.new!(date, time, "Etc/UTC")
 
   defp seconds_from_now(seconds), do: :second |> DateTime.utc_now() |> DateTime.shift(second: seconds)
 

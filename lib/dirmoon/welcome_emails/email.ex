@@ -4,7 +4,7 @@ defmodule Dirmoon.WelcomeEmails.Email do
   page's look (`Dirmoon.WelcomeEmails.Look`) with a plain-text copy of the same
   words. The words are held once, as blocks, and both bodies are written from
   them. They state no price: the pricing lives on the landing page and the
-  plan screen.
+  Billing screen.
 
   `links` holds the absolute addresses the web layer makes: `app_url` (the
   button), `stop_url` (the User's stop page, also sent in the

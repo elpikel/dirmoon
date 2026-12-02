@@ -41,7 +41,6 @@ defmodule DirmoonWeb.Router do
 
     get "/", AppController, :index
     post "/billing/checkout", BillingController, :checkout
-    post "/billing/portal", BillingController, :portal
 
     live_session :app,
       on_mount: [{DirmoonWeb.UserAuth, :require_authenticated}, {DirmoonWeb.Layouts, :app_body}] do

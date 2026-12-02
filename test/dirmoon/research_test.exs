@@ -725,6 +725,44 @@ defmodule Dirmoon.ResearchTest do
     refute_enqueued(worker: GenerateSeeds)
   end
 
+  test "starting a research spends from the Bundle that ends soonest" do
+    account = insert(:account, unpaid_access: false)
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(-30), valid_until: days_from_now(100))
+
+    ending_sooner =
+      insert(:bundle_allowance, account: account, valid_from: days_from_now(-5), valid_until: days_from_now(20))
+
+    assert {:ok, run} = Research.start_run(scope_for(account), valid_run_attrs())
+
+    assert Repo.reload!(run).allowance_id == ending_sooner.id
+  end
+
+  test "starting a research spends from a Bundle before a Single Research bought earlier" do
+    account = insert(:account, unpaid_access: false)
+    insert(:allowance, account: account, source: :single_research, researches: 1, valid_from: days_from_now(-60))
+    bundle = insert(:bundle_allowance, account: account)
+
+    assert {:ok, run} = Research.start_run(scope_for(account), valid_run_attrs())
+
+    assert Repo.reload!(run).allowance_id == bundle.id
+  end
+
+  test "starting a research with a Bundle whose researches are all spent is refused with no researches left" do
+    account = insert(:account, unpaid_access: false)
+    bundle = insert(:bundle_allowance, account: account, researches: 2)
+    insert_list(2, :run, account: account, allowance: bundle)
+
+    assert Research.start_run(scope_for(account), valid_run_attrs()) == {:error, :no_researches_left}
+    assert Repo.aggregate(Run, :count) == 2
+  end
+
+  test "starting a research never spends another Account's Bundle" do
+    account = insert(:account, unpaid_access: false)
+    insert(:bundle_allowance, account: insert(:account, unpaid_access: false))
+
+    assert Research.start_run(scope_for(account), valid_run_attrs()) == {:error, :no_researches_left}
+  end
+
   test "starting a research with Unpaid Access starts the run and records no Allowance" do
     account = insert(:account, unpaid_access: true)
 
@@ -766,6 +804,8 @@ defmodule Dirmoon.ResearchTest do
 
     assert Run |> Repo.all() |> Enum.map(& &1.id) == [run.id]
   end
+
+  defp days_from_now(days), do: :second |> DateTime.utc_now() |> DateTime.shift(day: days)
 
   defp shared_market_rows do
     Map.new(["keywords", "keyword_metrics", "serp_snapshots"], fn table ->

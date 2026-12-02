@@ -804,7 +804,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
   test "the status row says how many researches are left", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:allowance, account: account, source: :subscription_month, researches: 3, valid_until: days_from_now(20))
+    insert(:bundle_allowance, account: account, researches: 3, valid_until: days_from_now(20))
     store_market_lists()
 
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
@@ -889,6 +889,36 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     refute has_element?(view, "#start-research")
     assert Repo.aggregate(Run, :count) == 0
     refute_enqueued(worker: GenerateSeeds)
+  end
+
+  test "a submit with only an ended Bundle holding unused researches starts no run", %{conn: conn} do
+    %{conn: conn, account: account} = log_in_paying_user(conn)
+    insert(:bundle_allowance, account: account, valid_from: days_from_now(-200), valid_until: days_from_now(-1))
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_submit(%{"run" => new_idea_params(market, %{})})
+
+    assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
+    assert Repo.aggregate(Run, :count) == 0
+    refute_enqueued(worker: GenerateSeeds)
+  end
+
+  test "a submit never spends another Account's Bundle", %{conn: conn} do
+    %{conn: conn} = log_in_paying_user(conn)
+    other_bundle = insert(:bundle_allowance, account: insert(:account, unpaid_access: false))
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_submit(%{"run" => new_idea_params(market, %{})})
+
+    assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
+    assert Repo.aggregate(Run, :count) == 0
+    assert Repo.preload(other_bundle, :runs, force: true).runs == []
   end
 
   test "spending the last research elsewhere turns the start button into the buy button on the next start",

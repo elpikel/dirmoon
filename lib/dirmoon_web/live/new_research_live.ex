@@ -17,7 +17,7 @@ defmodule DirmoonWeb.NewResearchLive do
   The status row's note says how many researches the Account has left
   (`Dirmoon.Billing.researches_left/1`), and nothing for an Account with
   Unpaid Access. With none left the action line says so and its one lime
-  button links to the plan screen in place of the start button; the form stays fillable, and a submit crafted anyway
+  button links to the Billing screen in place of the start button; the form stays fillable, and a submit crafted anyway
   starts no run and shows the same line. The count is read on mount only.
 
   Every research started here is a New Idea, validated from its description

@@ -52,22 +52,37 @@ defmodule Dirmoon.Billing.Stripe.HTTPTest do
              "line_items[0][quantity]" => "1",
              "success_url" => @success_url,
              "cancel_url" => @cancel_url,
+             "metadata[product]" => "single_research",
              "automatic_tax[enabled]" => "false"
            }
   end
 
-  test "a monthly plan checkout posts a subscription of the monthly price" do
+  test "a Bundle checkout posts a one-off payment of the Bundle's price, naming the Bundle as its product" do
     stub_answer(%{"id" => "cs_test_2", "url" => "https://checkout.stripe.com/c/pay/cs_test_2"})
 
-    HTTP.create_checkout_session(checkout_request(%{product: :subscription}))
+    HTTP.create_checkout_session(checkout_request(%{product: :bundle}))
 
-    assert_received {:request, %{form: %{"mode" => "subscription", "line_items[0][price]" => "price_test_monthly"}}}
+    assert_received {:request, request}
+
+    assert %{method: "POST", path: "/v1/checkout/sessions"} = request
+
+    assert request.form == %{
+             "mode" => "payment",
+             "customer" => "cus_test_3",
+             "client_reference_id" => "42",
+             "line_items[0][price]" => "price_test_bundle",
+             "line_items[0][quantity]" => "1",
+             "success_url" => @success_url,
+             "cancel_url" => @cancel_url,
+             "metadata[product]" => "bundle",
+             "automatic_tax[enabled]" => "false"
+           }
   end
 
   test "with automatic tax off, a checkout leaves the Customer's address alone" do
     stub_answer(%{"id" => "cs_test_4", "url" => "https://checkout.stripe.com/c/pay/cs_test_4"})
 
-    HTTP.create_checkout_session(checkout_request(%{product: :subscription}))
+    HTTP.create_checkout_session(checkout_request(%{product: :bundle}))
 
     assert_received {:request, %{form: form}}
     refute Map.has_key?(form, "customer_update[address]")
@@ -84,32 +99,6 @@ defmodule Dirmoon.Billing.Stripe.HTTPTest do
 
     assert HTTP.create_checkout_session(checkout_request(%{product: :single_research})) ==
              {:ok, %{result: %{id: "cs_test_5", url: "https://checkout.stripe.com/c/pay/cs_test_5"}, raw: answer}}
-  end
-
-  test "a portal session posts the Customer and the address to come back to" do
-    stub_answer(%{"id" => "bps_test_1", "url" => "https://billing.stripe.com/p/session/test_1"})
-
-    HTTP.create_portal_session(%{stripe_customer_id: "cus_test_4", return_url: @cancel_url})
-
-    assert_received {:request, request}
-
-    assert %{method: "POST", path: "/v1/billing_portal/sessions", stripe_version: [@api_version], idempotency_key: []} =
-             request
-
-    assert request.form == %{"customer" => "cus_test_4", "return_url" => @cancel_url}
-  end
-
-  test "a portal session returns its address and id and Stripe's answer" do
-    answer = %{
-      "id" => "bps_test_2",
-      "object" => "billing_portal.session",
-      "url" => "https://billing.stripe.com/p/session/test_2"
-    }
-
-    stub_answer(answer)
-
-    assert HTTP.create_portal_session(%{stripe_customer_id: "cus_test_5", return_url: @cancel_url}) ==
-             {:ok, %{result: %{id: "bps_test_2", url: "https://billing.stripe.com/p/session/test_2"}, raw: answer}}
   end
 
   test "a refusal returns the HTTP status and Stripe's error type and code" do
@@ -132,7 +121,7 @@ defmodule Dirmoon.Billing.Stripe.HTTPTest do
   test "a refusal whose body is not Stripe's error shape returns the HTTP status alone" do
     Req.Test.stub(HTTP, &Plug.Conn.send_resp(&1, 502, "Bad Gateway"))
 
-    assert HTTP.create_portal_session(%{stripe_customer_id: "cus_test_6", return_url: @cancel_url}) ==
+    assert HTTP.create_checkout_session(checkout_request(%{product: :bundle})) ==
              {:error, {:stripe_refused, %{status: 502, type: nil, code: nil}}}
   end
 
@@ -146,7 +135,7 @@ defmodule Dirmoon.Billing.Stripe.HTTPTest do
   test "a successful answer that is not JSON is a failure" do
     Req.Test.stub(HTTP, &Plug.Conn.send_resp(&1, 200, "OK"))
 
-    assert HTTP.create_portal_session(%{stripe_customer_id: "cus_test_7", return_url: @cancel_url}) ==
+    assert HTTP.create_checkout_session(checkout_request(%{product: :bundle})) ==
              {:error, {:stripe_failed, "answer without id or url"}}
   end
 

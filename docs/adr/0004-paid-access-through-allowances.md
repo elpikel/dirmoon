@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR-0005 (a Bundle paid once replaces the monthly plan)
 ---
 
 # Paid access: every Research Run spends from a paid Allowance, bought through Stripe
