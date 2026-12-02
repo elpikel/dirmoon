@@ -1,35 +1,42 @@
-// Marks a menu link as current (aria-current="true") while the section it
-// leads to is on screen or is the one in the address (#pricing), and at once
-// when the link is clicked. A link opts in
-// with data-nav-section="<the section's id>". Does nothing on pages without
-// such links.
+// Marks one menu link as current (aria-current="true"): the one the visitor
+// chose (clicked, or named in the address as #pricing) until they scroll by
+// themselves, and after that the one whose section is on screen. Never two at
+// once. A link opts in with data-nav-section="<the section's id>". Does
+// nothing on pages without such links.
 export function markNavSections() {
   const links = Array.from(document.querySelectorAll("[data-nav-section]"))
+    .filter(link => document.getElementById(link.dataset.navSection))
   if (links.length === 0) return
 
-  const mark = (link, current) => {
-    if (current) link.setAttribute("aria-current", "true")
-    else link.removeAttribute("aria-current")
+  const ids = links.map(link => link.dataset.navSection)
+  const onScreen = new Set()
+  const inAddress = () => ids.find(id => window.location.hash === `#${id}`) || null
+  let chosen = inAddress()
+
+  const update = () => {
+    const current = chosen || ids.find(id => onScreen.has(id))
+    links.forEach(link => {
+      if (link.dataset.navSection === current) link.setAttribute("aria-current", "true")
+      else link.removeAttribute("aria-current")
+    })
   }
+  const choose = id => { chosen = id; update() }
 
-  links.forEach(link => {
-    const section = document.getElementById(link.dataset.navSection)
-    if (!section) return
+  links.forEach(link => link.addEventListener("click", () => choose(link.dataset.navSection)))
+  window.addEventListener("hashchange", () => choose(inAddress()))
+  ;["wheel", "touchmove", "keydown"].forEach(name =>
+    window.addEventListener(name, () => { if (chosen) choose(null) }, {passive: true}))
+  update()
+  if (!("IntersectionObserver" in window)) return
 
-    const chosen = () => window.location.hash === `#${section.id}`
-    let onScreen = false
-    const update = () => mark(link, onScreen || chosen())
-
-    link.addEventListener("click", () => mark(link, true))
-    window.addEventListener("hashchange", update)
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) onScreen.add(entry.target.id)
+      else onScreen.delete(entry.target.id)
+    })
     update()
-    if (!("IntersectionObserver" in window)) return
-
-    new IntersectionObserver(entries => {
-      entries.forEach(entry => { onScreen = entry.isIntersecting })
-      update()
-    }, {rootMargin: "-35% 0px -55% 0px"}).observe(section)
-  })
+  }, {rootMargin: "-35% 0px -55% 0px"})
+  ids.forEach(id => observer.observe(document.getElementById(id)))
 }
 
 
