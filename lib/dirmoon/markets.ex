@@ -22,6 +22,8 @@ defmodule Dirmoon.Markets do
   alias Dirmoon.Markets.Language
   alias Dirmoon.Repo
 
+  require Logger
+
   @default_market %{country_code: "US", language_code: "en"}
   @world_location_code 0
 
@@ -118,10 +120,25 @@ defmodule Dirmoon.Markets do
   defp refresh(schema, stored) do
     case fetch(schema) do
       {:ok, [_entry | _more] = entries} -> {:ok, store(schema, entries)}
-      {:ok, []} -> fall_back(stored, :empty_list)
-      {:error, reason} -> fall_back(stored, reason)
+      {:ok, []} -> schema |> not_refreshed(:empty_list) |> then(&fall_back(stored, &1))
+      {:error, reason} -> schema |> not_refreshed(reason) |> then(&fall_back(stored, &1))
     end
   end
+
+  # Says in the server log why a list could not be fetched: the screen only
+  # says it couldn't be loaded. A reason that isn't plain text or a name is
+  # not written out, since it may carry a whole answer.
+  defp not_refreshed(schema, reason) do
+    Logger.warning("Markets: could not fetch #{list_name(schema)} from the keyword API: #{reason_text(reason)}")
+    reason
+  end
+
+  defp list_name(Country), do: "the countries"
+  defp list_name(Language), do: "the languages"
+
+  defp reason_text(reason) when is_binary(reason), do: reason
+  defp reason_text(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp reason_text(_other), do: "a failure without a plain reason"
 
   defp fall_back([], reason), do: {:error, reason}
   defp fall_back(stored, _reason), do: {:ok, stored}

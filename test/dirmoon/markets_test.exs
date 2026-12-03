@@ -1,6 +1,7 @@
 defmodule Dirmoon.MarketsTest do
   use Dirmoon.DataCase, async: true
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Dirmoon.Markets
@@ -64,8 +65,29 @@ defmodule Dirmoon.MarketsTest do
 
     expect(Dirmoon.DataForSEOMock, :countries, 1, fn -> {:error, "DataForSEO: HTTP 502"} end)
 
-    assert {:ok, [%Country{country_code: country_code}]} = Markets.countries()
-    assert country_code == stored.country_code
+    log =
+      capture_log(fn ->
+        assert {:ok, [%Country{country_code: country_code}]} = Markets.countries()
+        assert country_code == stored.country_code
+      end)
+
+    assert log =~ "could not fetch the countries"
+    assert log =~ "DataForSEO: HTTP 502"
+  end
+
+  test "a failed fetch says why in the log: a named reason by its name, any other shape without its content" do
+    expect(Dirmoon.DataForSEOMock, :languages, 1, fn -> {:error, :data_for_seo_not_configured} end)
+    named = capture_log(fn -> assert Markets.languages() == {:error, :data_for_seo_not_configured} end)
+
+    assert named =~ "could not fetch the languages"
+    assert named =~ "data_for_seo_not_configured"
+
+    unreadable = {:service_error, %{message: "kept out of the log"}}
+    expect(Dirmoon.DataForSEOMock, :countries, 1, fn -> {:error, unreadable} end)
+    other = capture_log(fn -> assert Markets.countries() == {:error, unreadable} end)
+
+    assert other =~ "a failure without a plain reason"
+    refute other =~ "kept out of the log"
   end
 
   test "when the keyword API answers old countries with an empty list, the stored countries are still listed" do
