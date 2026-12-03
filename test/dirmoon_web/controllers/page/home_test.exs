@@ -263,7 +263,7 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#pricing-single-research") |> squish() ==
-             "$#{offer.single_price} paid once One validation Never expires"
+             "$#{offer.single_price} paid once One validation Valid for #{offer.single_valid_months} months"
 
     assert document |> LazyHTML.query("#pricing-bundle") |> squish() ==
              "$#{offer.bundle_price} paid once #{offer.bundle_researches} validations Valid for #{offer.bundle_valid_months} months"

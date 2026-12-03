@@ -27,6 +27,7 @@ defmodule Dirmoon.Billing do
   @products [:single_research, :bundle]
   @offer_keys [
     :single_price,
+    :single_valid_months,
     :bundle_price,
     :bundle_researches,
     :bundle_valid_months,
@@ -61,8 +62,7 @@ defmodule Dirmoon.Billing do
 
   Returns `{:ok, nil}` for an Account with Unpaid Access (read from the
   locked row), `{:ok, %Allowance{}}` for the valid Allowance with a research
-  left that ends soonest (ADR-0005), so a Single Research, which never ends,
-  goes last; among those ending at the same moment the oldest goes first.
+  left that ends soonest (ADR-0005); among those ending at the same moment the oldest goes first.
   Otherwise `{:error, :no_researches_left}`.
   """
   def spend_research(%Scope{account: %Account{id: account_id}}) do
@@ -80,11 +80,10 @@ defmodule Dirmoon.Billing do
   @doc """
   What the Scope's Account still holds, by the day it ends: its valid
   Allowances with researches left, those ending on the same day (in UTC,
-  whatever the time) summed and those with no end (Single Researches)
-  summed, soonest day first and no end last. `valid_until` is that `Date`,
-  nil for no end. `[]` for an Account with Unpaid Access or with nothing left.
+  whatever the time) summed, soonest day first. `valid_until` is that
+  `Date`. `[]` for an Account with Unpaid Access or with nothing left.
   """
-  @spec researches_by_expiry(scope :: struct()) :: [%{researches_left: pos_integer(), valid_until: Date.t() | nil}]
+  @spec researches_by_expiry(scope :: struct()) :: [%{researches_left: pos_integer(), valid_until: Date.t()}]
   def researches_by_expiry(%Scope{account: %Account{unpaid_access: true}}), do: []
 
   def researches_by_expiry(%Scope{account: %Account{id: account_id}}) do
@@ -97,7 +96,7 @@ defmodule Dirmoon.Billing do
     |> subquery()
     |> from(as: :held)
     |> group_by([held: held], held.valid_until)
-    |> order_by([held: held], asc_nulls_last: held.valid_until)
+    |> order_by([held: held], asc: held.valid_until)
     |> select([held: held], %{
       researches_left: type(sum(held.researches_left), :integer),
       valid_until: held.valid_until
@@ -108,7 +107,7 @@ defmodule Dirmoon.Billing do
   @doc """
   Adds an Allowance to an Account (given as the Account or its id) for one
   payment Stripe confirmed. `attrs` has `:source` (`:bundle` or `:single_research`),
-  `:researches`, `:valid_from`, `:valid_until` (nil for no end) and
+  `:researches`, `:valid_from`, `:valid_until` and
   `:stripe_reference`.
 
   Returns `{:ok, %Allowance{}}` when added, `{:ok, :already_added}` when an
@@ -131,12 +130,14 @@ defmodule Dirmoon.Billing do
   @doc """
   The offer shown to visitors and Users, from `config :dirmoon,
   Dirmoon.Billing`: the Single Research and Bundle prices (USD, as text),
-  the researches a Bundle holds, the months a Bundle stays valid from the
+  the months a Single Research stays valid from the day it is paid, the
+  researches a Bundle holds, the months a Bundle stays valid from the
   day it is paid (ADR-0005) and the Research Caps (Briefs and Price Checks
   per research).
   """
   @spec offer() :: %{
           single_price: String.t(),
+          single_valid_months: pos_integer(),
           bundle_price: String.t(),
           bundle_researches: pos_integer(),
           bundle_valid_months: pos_integer(),
@@ -255,7 +256,8 @@ defmodule Dirmoon.Billing do
 
     * `bundle`: the offer's `bundle_researches`, valid until
       `bundle_valid_months` calendar months after the payment (ADR-0005)
-    * `single_research`: 1 research with no end
+    * `single_research`: 1 research, valid until `single_valid_months`
+      calendar months after the payment
 
   Every other event, `invoice.paid` and `customer.subscription.*` included,
   and an event whose Customer belongs to no Account, is only stored and
@@ -378,7 +380,7 @@ defmodule Dirmoon.Billing do
       source: :single_research,
       researches: 1,
       valid_from: payment.paid_at,
-      valid_until: nil,
+      valid_until: DateTime.shift(payment.paid_at, month: offer().single_valid_months),
       stripe_reference: payment.stripe_reference
     }
   end
@@ -404,7 +406,7 @@ defmodule Dirmoon.Billing do
     account_id
     |> valid_allowances_with_researches_left()
     |> order_by([allowance: allowance],
-      asc_nulls_last: allowance.valid_until,
+      asc: allowance.valid_until,
       asc: allowance.valid_from,
       asc: allowance.id
     )
@@ -429,7 +431,7 @@ defmodule Dirmoon.Billing do
     |> from(as: :allowance)
     |> where([allowance: allowance], allowance.account_id == ^account_id)
     |> where([allowance: allowance], allowance.valid_from <= ^now)
-    |> where([allowance: allowance], is_nil(allowance.valid_until) or allowance.valid_until > ^now)
+    |> where([allowance: allowance], allowance.valid_until > ^now)
     |> join(:left, [allowance: allowance], run in assoc(allowance, :runs), as: :run)
     |> group_by([allowance: allowance], allowance.id)
   end

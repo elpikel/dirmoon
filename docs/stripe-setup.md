@@ -25,7 +25,7 @@ Copy each Price id (`price_…`): the single research's into `STRIPE_PRICE_SINGL
 
 A price's amount can't be changed after it is created (Stripe words this for the API; whether the Dashboard locks the amount field is *unverified*): to change a price, create a new one, switch to its id in the environment, then archive the old one (⋯ next to the price → **Archive price**). A sandbox product copied to live mode (**Copy to live mode** on the product's page) gets new ids there.
 
-**Two places for a price.** The amounts Stripe charges are in these Prices. The prices dirmoon shows (landing page, "Billing" screen) are `single_price` and `bundle_price` in `config :dirmoon, Dirmoon.Billing`; the number of researches a bundle gives is its `bundle_researches` and how long it stays valid from the day it is paid is `bundle_valid_months`. dirmoon never reads the amount Stripe charged, so the prices must be kept equal by hand (ADR-0004).
+**Two places for a price.** The amounts Stripe charges are in these Prices. The prices dirmoon shows (landing page, "Billing" screen) are `single_price` and `bundle_price` in `config :dirmoon, Dirmoon.Billing`; the number of researches a bundle gives is its `bundle_researches` and how long it stays valid from the day it is paid is `bundle_valid_months`. How long a single research stays valid is `single_valid_months`. dirmoon never reads the amount Stripe charged, so the prices must be kept equal by hand (ADR-0004).
 
 ## 3. The webhook endpoint
 

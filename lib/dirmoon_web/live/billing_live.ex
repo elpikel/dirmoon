@@ -8,8 +8,7 @@ defmodule DirmoonWeb.BillingLive do
   `DirmoonWeb.BillingController`, which sends the User on to Stripe. Both
   buttons are always there: a Bundle can be bought again. Above them, the
   researches left are listed by the day they end
-  (`Dirmoon.Billing.researches_by_expiry/1`), soonest first, then those that
-  don't expire; with nothing left there is no list. An Account with Unpaid
+  (`Dirmoon.Billing.researches_by_expiry/1`), soonest first; with nothing left there is no list. An Account with Unpaid
   Access is told it doesn't need to pay, sees no list, and can still pay.
 
   Stripe sends the User back with `?paid=1`, which grants nothing. The screen
@@ -158,7 +157,7 @@ defmodule DirmoonWeb.BillingLive do
           id={held_id(held)}
           class="flex items-center gap-2.5 py-2 text-[15px] leading-normal text-on-app first:pt-0 last:pb-0"
         >
-          <.icon name={held_icon(held)} class="size-4 shrink-0 text-on-app-muted" />
+          <.icon name="hero-clock-mini" class="size-4 shrink-0 text-on-app-muted" />
           <span>{held_text(held)}</span>
         </li>
       </ul>
@@ -242,14 +241,7 @@ defmodule DirmoonWeb.BillingLive do
   defp notice_text(:may_be_counted),
     do: "If your payment isn't counted below yet, it will be as soon as Stripe confirms it."
 
-  defp held_id(%{valid_until: nil}), do: "researches-without-end"
   defp held_id(%{valid_until: valid_until}), do: "researches-until-#{Date.to_iso8601(valid_until)}"
-
-  defp held_icon(%{valid_until: nil}), do: "hero-check-circle-mini"
-  defp held_icon(%{valid_until: _ends}), do: "hero-clock-mini"
-
-  defp held_text(%{researches_left: count, valid_until: nil}),
-    do: "#{researches(count)} #{Format.plural(count, %{one: "that doesn't expire", other: "that don't expire"})}"
 
   defp held_text(%{researches_left: count, valid_until: valid_until}),
     do: "#{researches(count)}, valid until #{Calendar.strftime(valid_until, "%-d %B %Y")}"

@@ -8,7 +8,7 @@ defmodule Dirmoon.Billing.HandleEventTest do
   alias Dirmoon.Billing.Allowance
   alias Dirmoon.Billing.StripeEvent
 
-  test "a paid Single Research checkout adds an Allowance of one research with no end" do
+  test "a paid Single Research checkout adds an Allowance of one research, valid for the configured months" do
     account = paying_account()
     session = checkout_session(account, %{})
     event = event("checkout.session.completed", session, unix_from_now(-60))
@@ -17,9 +17,10 @@ defmodule Dirmoon.Billing.HandleEventTest do
 
     assert [allowance] = allowances_of(account)
 
-    assert %Allowance{source: :single_research, researches: 1, valid_until: nil} = allowance
+    assert %Allowance{source: :single_research, researches: 1} = allowance
     assert allowance.stripe_reference == session["id"]
     assert allowance.valid_from == DateTime.from_unix!(event["created"])
+    assert allowance.valid_until == DateTime.shift(allowance.valid_from, month: Billing.offer().single_valid_months)
   end
 
   test "a delayed payment that succeeds later adds the Single Research" do

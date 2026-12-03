@@ -54,7 +54,7 @@ defmodule Dirmoon.BillingTest do
       )
 
     insert(:run, account: account, allowance: ended_bundle)
-    insert(:allowance, account: account, source: :single_research, researches: 1, valid_until: nil)
+    insert(:allowance, account: account, source: :single_research, researches: 1)
 
     assert Billing.researches_left(scope_for(account)) == 1
   end
@@ -83,18 +83,20 @@ defmodule Dirmoon.BillingTest do
     assert Billing.researches_left(scope_for(ending_account)) == 10
   end
 
-  test "a Single Research bought long ago and not used still counts as left" do
+  test "a Single Research not used by the day it ends no longer counts" do
     account = insert(:account, unpaid_access: false)
 
     insert(:allowance,
       account: account,
       source: :single_research,
       researches: 1,
-      valid_from: days_from_now(-3650),
-      valid_until: nil
+      valid_from: days_from_now(-200),
+      valid_until: days_from_now(-10)
     )
 
-    assert Billing.researches_left(scope_for(account)) == 1
+    assert Billing.researches_left(scope_for(account)) == 0
+    assert Billing.researches_by_expiry(scope_for(account)) == []
+    assert spend_in_transaction(scope_for(account)) == {:error, :no_researches_left}
   end
 
   test "an Allowance that starts later does not count yet" do
@@ -167,17 +169,21 @@ defmodule Dirmoon.BillingTest do
 
     assert {:error, changeset} = Billing.add_allowance(account, %{source: :single_research})
 
-    assert %{researches: ["can't be blank"], valid_from: ["can't be blank"], stripe_reference: ["can't be blank"]} =
-             errors_on(changeset)
+    assert %{
+             researches: ["can't be blank"],
+             valid_from: ["can't be blank"],
+             valid_until: ["can't be blank"],
+             stripe_reference: ["can't be blank"]
+           } = errors_on(changeset)
 
     assert Repo.aggregate(Allowance, :count) == 0
   end
 
-  test "the offer gives the configured prices, the Bundle's researches and months, and the Research Caps" do
+  test "the offer gives the configured prices, the months each purchase is valid, the Bundle's researches and the Research Caps" do
     configured = Application.fetch_env!(:dirmoon, Billing)
 
     offer_keys =
-      ~w(single_price bundle_price bundle_researches bundle_valid_months briefs_per_research price_checks_per_research)a
+      ~w(single_price single_valid_months bundle_price bundle_researches bundle_valid_months briefs_per_research price_checks_per_research)a
 
     assert Billing.offer() == configured |> Keyword.take(offer_keys) |> Map.new()
     assert map_size(Billing.offer()) == length(offer_keys)
@@ -244,13 +250,13 @@ defmodule Dirmoon.BillingTest do
     assert allowance_id == ending_sooner.id
   end
 
-  test "spending a research picks a Bundle over a Single Research bought before it" do
+  test "spending a research picks a Single Research that ends before the Bundle does" do
     account = insert(:account, unpaid_access: false)
-    insert(:allowance, account: account, source: :single_research, researches: 1, valid_from: days_from_now(-60))
-    bundle = insert(:bundle_allowance, account: account, valid_from: days_from_now(-1))
+    insert(:bundle_allowance, account: account, valid_until: days_from_now(100))
+    single = insert(:allowance, account: account, source: :single_research, valid_until: days_from_now(30))
 
     assert {:ok, %Allowance{id: allowance_id}} = spend_in_transaction(scope_for(account))
-    assert allowance_id == bundle.id
+    assert allowance_id == single.id
   end
 
   test "spending a research picks the older of two Bundles that end at the same moment" do
@@ -384,20 +390,19 @@ defmodule Dirmoon.BillingTest do
     end
   end
 
-  test "researches by end date sum the Allowances ending on the same day and those with no end, soonest first" do
+  test "researches by end date sum the Allowances ending on the same day, Single Researches and Bundles alike, soonest first" do
     account = insert(:account, unpaid_access: false)
     ends_sooner = days_from_now(20)
     ends_later = days_from_now(150)
     insert(:bundle_allowance, account: account, researches: 7, valid_until: ends_later)
-    insert(:allowance, account: account, source: :single_research, researches: 1)
+    insert(:allowance, account: account, source: :single_research, researches: 1, valid_until: ends_later)
     insert(:bundle_allowance, account: account, researches: 3, valid_until: ends_sooner)
-    insert(:allowance, account: account, source: :single_research, researches: 1)
+    insert(:allowance, account: account, source: :single_research, researches: 1, valid_until: ends_later)
     insert(:bundle_allowance, account: account, researches: 2, valid_until: ends_sooner)
 
     assert Billing.researches_by_expiry(scope_for(account)) == [
              %{researches_left: 5, valid_until: DateTime.to_date(ends_sooner)},
-             %{researches_left: 7, valid_until: DateTime.to_date(ends_later)},
-             %{researches_left: 2, valid_until: nil}
+             %{researches_left: 9, valid_until: DateTime.to_date(ends_later)}
            ]
   end
 
@@ -778,7 +783,7 @@ defmodule Dirmoon.BillingTest do
       source: :single_research,
       researches: 1,
       valid_from: days_from_now(0),
-      valid_until: nil,
+      valid_until: DateTime.shift(days_from_now(0), month: Billing.offer().single_valid_months),
       stripe_reference: unique_stripe_reference()
     }
   end

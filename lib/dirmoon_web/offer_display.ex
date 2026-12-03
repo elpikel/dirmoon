@@ -20,14 +20,16 @@ defmodule DirmoonWeb.OfferDisplay do
   stays valid and one line. `summary` and `validity` are what the landing
   page shows under the price.
   """
-  def single_research(%{single_price: price}) do
+  def single_research(%{single_price: price, single_valid_months: months}) do
+    months_words = "#{months} #{Format.plural(months, @month_forms)}"
+
     %{
       name: "One research",
       price: usd(price),
       price_note: "paid once",
       summary: "One validation",
-      validity: "Never expires",
-      details: "To try dirmoon. It never expires."
+      validity: "Valid for #{months_words}",
+      details: "To try dirmoon. Valid for #{months_words} from the day you pay."
     }
   end
 

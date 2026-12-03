@@ -19,7 +19,11 @@ defmodule DirmoonWeb.Controllers.StripeWebhook.CreateTest do
     conn = signed_post(conn, body)
 
     assert json_response(conn, 200) == %{"received" => true}
-    assert [%Allowance{source: :single_research, researches: 1, valid_until: nil}] = allowances_of(account)
+
+    assert [%Allowance{source: :single_research, researches: 1, valid_from: paid_at, valid_until: valid_until}] =
+             allowances_of(account)
+
+    assert valid_until == DateTime.shift(paid_at, month: Billing.offer().single_valid_months)
   end
 
   test "a signed paid Bundle answers 200 and gives the Account the Bundle's researches for its months", %{conn: conn} do

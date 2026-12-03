@@ -3,17 +3,20 @@ defmodule DirmoonWeb.OfferDisplayTest do
 
   alias DirmoonWeb.OfferDisplay
 
-  test "one research shows the single price, paid once, and that it never expires" do
-    offer = offer(%{single_price: "12"})
+  test "one research shows the single price, paid once, and the months it stays valid from the day of payment" do
+    offer = offer(%{single_price: "12", single_valid_months: 4})
 
     assert OfferDisplay.single_research(offer) == %{
              name: "One research",
              price: "$12",
              price_note: "paid once",
              summary: "One validation",
-             validity: "Never expires",
-             details: "To try dirmoon. It never expires."
+             validity: "Valid for 4 months",
+             details: "To try dirmoon. Valid for 4 months from the day you pay."
            }
+
+    assert %{validity: "Valid for 1 month", details: "To try dirmoon. Valid for 1 month from the day you pay."} =
+             OfferDisplay.single_research(offer(%{single_valid_months: 1}))
   end
 
   test "the Bundle shows its price paid once, its researches and the months they stay valid from the day of payment" do
@@ -56,6 +59,7 @@ defmodule DirmoonWeb.OfferDisplayTest do
     Map.merge(
       %{
         single_price: "10",
+        single_valid_months: 6,
         bundle_price: "49",
         bundle_researches: 10,
         bundle_valid_months: 6,

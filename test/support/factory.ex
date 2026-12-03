@@ -62,7 +62,7 @@ defmodule Dirmoon.Factory do
       source: :single_research,
       researches: 1,
       valid_from: DateTime.shift(DateTime.utc_now(:second), day: -1),
-      valid_until: nil,
+      valid_until: DateTime.shift(DateTime.utc_now(:second), day: -1, month: Dirmoon.Billing.offer().single_valid_months),
       stripe_reference: unique_stripe_reference()
     }
   end

@@ -20,7 +20,7 @@ What a person can do with it:
 - **Check what competitors charge.** For a Niche, dirmoon opens competitors' pages and lists the prices they publish.
 - **Get a Brief: no longer offered.** Since 1 December 2026 dirmoon only validates the idea: a Niche can't be chosen and no page plan is written or shown. The Brief code stays, unreachable, and stored Briefs stay in the database.
 - **Check an existing site: no longer offered.** Since 1 December 2026 the new research form asks for no website, so every research is a New Idea. The site reading (up to 50 pages, then what to fix in plain English) stays in the code and in Existing Site runs already stored, but can't be started.
-- **Pay for it.** Buy one research for $10, which never expires, or a Bundle, $49 for 10 researches valid 6 months from the day it is paid; both are one-off payments on Stripe's own Checkout pages. The "Billing" screen shows the researches left and when each Bundle ends. There is nothing to manage or cancel, and dirmoon makes no invoices: Stripe emails a receipt when that setting is on in Stripe (see `docs/stripe-setup.md`). Each research includes up to 3 competitor price checks (the brief cap stays in config, shown nowhere). Paying was run in Stripe's sandbox on 3 December 2026 (both purchases counted), not yet live.
+- **Pay for it.** Buy one research for $10 or a Bundle, $49 for 10 researches, each valid 6 months from the day it is paid (the single research too since 3 December 2026; nothing can be kept for ever); both are one-off payments on Stripe's own Checkout pages. The "Billing" screen shows the researches left and the day each ends. There is nothing to manage or cancel, and dirmoon makes no invoices: Stripe emails a receipt when that setting is on in Stripe (see `docs/stripe-setup.md`). Each research includes up to 3 competitor price checks (the brief cap stays in config, shown nowhere). Paying was run in Stripe's sandbox on 3 December 2026 (both purchases counted), not yet live.
 - **Get two emails about using dirmoon.** A user who ticks the box when signing up gets a welcome one day later and four checks before building a business seven days later, once they have signed in. A link in each email stops them for good.
 
 How it works today, and what that limits:
@@ -76,7 +76,7 @@ Built on 28 November 2026, not live yet (ADR-0004):
 Built on 2 December 2026, not live yet (ADR-0005):
 
 - A Bundle in place of the monthly plan: $49 paid once for 10 researches, valid 6 months from the day it is paid. Both the Bundle and the single research are one-off payments on Stripe's Checkout.
-- Starting a research spends from the Bundle that ends soonest; a single research is spent last. Researches left when a Bundle ends are lost. No reminder before a Bundle ends.
+- Starting a research spends whatever ends soonest. Researches left when a Bundle ends are lost. No reminder before a Bundle ends. Since 3 December 2026 a single research ends too, 6 months from the day it is paid (before that it never expired and was spent last).
 - The "Billing" screen shows the researches left and each Bundle's end date. No customer portal and no "Manage plan": nothing can be changed or cancelled.
 - No invoices: Stripe emails a receipt when that setting is on in Stripe (see `docs/stripe-setup.md`).
 

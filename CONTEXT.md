@@ -191,14 +191,14 @@ What a Research Run has itself spent on paid API requests, in USD, recorded for 
 Screens say "research" for a Research Run and "researches left" for what the Allowances still hold; "Allowance" and "Unpaid Access" never appear on a screen.
 
 **Single Research**:
-One research bought with a one-off payment at the configured price, to try dirmoon. It does not expire, and can be bought again at any time, by an Account that holds a Bundle too.
+One research bought with a one-off payment at the configured price, to try dirmoon. It is valid for the configured months from the day it is paid, like a Bundle's researches, and is lost if not used by then. It can be bought again at any time, by an Account that holds a Bundle too.
 
 **Bundle**:
 The configured number of researches bought with one payment at the configured price, valid for the configured number of months from the day it is paid (ADR-0005). It does not renew. An Account can buy another at any time; each Bundle keeps its own end date, and researches left when it ends are lost.
 _Avoid_: Tier, package
 
 **Allowance**:
-A number of researches an Account has paid for, one row per payment Stripe confirmed: a Bundle's researches, valid until the Bundle ends, or 1 for a Single Research, with no end. Starting a Research Run spends one research from the Allowance that ends soonest, a Single Research last, and the run keeps which. An Account with nothing left keeps its results and can start nothing new.
+A number of researches an Account has paid for, one row per payment Stripe confirmed: a Bundle's researches, valid until the Bundle ends, or 1 for a Single Research, valid for its own configured months. Every Allowance ends. Starting a Research Run spends one research from the Allowance that ends soonest, and the run keeps which. An Account with nothing left keeps its results and can start nothing new.
 _Avoid_: Credit, balance
 
 **Research Cap**:

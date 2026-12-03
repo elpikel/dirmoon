@@ -15,7 +15,7 @@ The owner decided (2 Dec 2026) that the second way to pay is not a subscription:
 ## Consequences
 
 - Both products are one-off payments, so Checkout's mode no longer tells them apart: dirmoon writes the product into the Checkout Session's `metadata` and reads it back from the event.
-- Each Bundle keeps its own end date. Starting a Research Run spends from the Allowance that ends soonest; a Single Research, which never ends, is spent last.
+- Each Bundle keeps its own end date. Starting a Research Run spends from the Allowance that ends soonest; a Single Research, which never ends, is spent last. *Amended 3 Dec 2026:* the owner decided a Single Research ends too ("it should not be possible to keep them forever"): it is valid `single_valid_months` (6) from the day it is paid, `allowances.valid_until` is never empty, and Single Researches paid before that day got 6 months from their payment.
 - No renewal: a customer who runs out comes back and buys again. There is no "Manage plan": Stripe can email a receipt (a Stripe setting, see `docs/stripe-setup.md`), and nothing can be changed or cancelled.
 - Researches left in a Bundle when it ends are lost. The Billing screen shows each end date; dirmoon sends no reminder before it.
 - The webhook needs only `checkout.session.completed` and `checkout.session.async_payment_succeeded`.

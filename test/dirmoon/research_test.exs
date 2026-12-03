@@ -737,14 +737,14 @@ defmodule Dirmoon.ResearchTest do
     assert Repo.reload!(run).allowance_id == ending_sooner.id
   end
 
-  test "starting a research spends from a Bundle before a Single Research bought earlier" do
+  test "starting a research spends what ends soonest: a Single Research before a Bundle that ends later" do
     account = insert(:account, unpaid_access: false)
-    insert(:allowance, account: account, source: :single_research, researches: 1, valid_from: days_from_now(-60))
-    bundle = insert(:bundle_allowance, account: account)
+    single = insert(:allowance, account: account, source: :single_research, valid_until: days_from_now(30))
+    insert(:bundle_allowance, account: account, valid_until: days_from_now(100))
 
     assert {:ok, run} = Research.start_run(scope_for(account), valid_run_attrs())
 
-    assert Repo.reload!(run).allowance_id == bundle.id
+    assert Repo.reload!(run).allowance_id == single.id
   end
 
   test "starting a research with a Bundle whose researches are all spent is refused with no researches left" do

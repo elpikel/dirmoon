@@ -54,11 +54,11 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert has_element?(view, "#bundle-checkout")
   end
 
-  test "the researches left are listed by the day they end, soonest first, then those that don't expire",
+  test "the researches left are listed by the day they end, soonest first, a single research like a Bundle's",
        %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
     ends_later = insert(:bundle_allowance, account: account, valid_until: days_from_now(150))
-    insert(:allowance, account: account, source: :single_research, researches: 1)
+    single = insert(:allowance, account: account, source: :single_research, valid_until: days_from_now(200))
     ends_sooner = insert(:bundle_allowance, account: account, researches: 3, valid_until: days_from_now(20))
     insert(:run, account: account, allowance: ends_sooner)
 
@@ -67,11 +67,12 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert held_rows(view) == [
              "2 researches, valid until #{day(ends_sooner.valid_until)}",
              "#{ends_later.researches} researches, valid until #{day(ends_later.valid_until)}",
-             "1 research that doesn't expire"
+             "1 research, valid until #{day(single.valid_until)}"
            ]
 
     assert has_element?(view, "#researches-until-#{ends_sooner.valid_until |> DateTime.to_date() |> Date.to_iso8601()}")
-    assert has_element?(view, "#researches-without-end")
+    assert has_element?(view, "#researches-until-#{single.valid_until |> DateTime.to_date() |> Date.to_iso8601()}")
+    refute render(view) =~ "expire"
   end
 
   test "two Bundles ending on the same day at different times are listed as one row with their researches summed",
@@ -87,16 +88,18 @@ defmodule DirmoonWeb.BillingLiveTest do
     assert has_element?(view, "#researches-until-#{Date.to_iso8601(end_day)}")
   end
 
-  test "one research left in a Bundle and several that don't expire are worded to their count", %{conn: conn} do
+  test "one research left in a Bundle and two single ones ending the same day are worded to their count",
+       %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
     bundle = insert(:bundle_allowance, account: account, researches: 1, valid_until: days_from_now(30))
-    insert_list(2, :allowance, account: account, source: :single_research, researches: 1)
+    singles_end = days_from_now(90)
+    insert_list(2, :allowance, account: account, source: :single_research, valid_until: singles_end)
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
     assert held_rows(view) == [
              "1 research, valid until #{day(bundle.valid_until)}",
-             "2 researches that don't expire"
+             "2 researches, valid until #{day(singles_end)}"
            ]
   end
 
@@ -372,12 +375,12 @@ defmodule DirmoonWeb.BillingLiveTest do
 
   test "another Account's Bundle is not listed and its researches are not counted", %{conn: conn} do
     %{conn: conn, account: account} = log_in_paying_user(conn)
-    insert(:allowance, account: account, researches: 1)
+    single = insert(:allowance, account: account, researches: 1)
     insert(:bundle_allowance, account: insert(:account, unpaid_access: false), valid_until: days_from_now(40))
 
     {:ok, view, _html} = live(conn, ~p"/app/billing")
 
-    assert held_rows(view) == ["1 research that doesn't expire"]
+    assert held_rows(view) == ["1 research, valid until #{day(single.valid_until)}"]
     assert has_element?(view, "#billing-status-line", "You have 1 research left.")
   end
 
