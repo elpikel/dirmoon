@@ -6,8 +6,11 @@ defmodule Dirmoon.Billing.StripeEvent do
   read) is tried again on the next delivery. The unique `stripe_event_id`
   keeps one row per event.
 
-  `read/2` says what an event means for dirmoon, reading the fields where
-  API version `2026-11-18.endive` puts them.
+  `read/1` says what an event means for dirmoon. It reads the few fields it
+  needs where API versions `2026-01-28.clover` and `2026-11-18.endive` put
+  them, whatever version the event was rendered with: a webhook endpoint
+  made in the Dashboard gets the Stripe account's default version, which is
+  not the one dirmoon sends its own requests with.
   """
   use Ecto.Schema
 
@@ -48,45 +51,20 @@ defmodule Dirmoon.Billing.StripeEvent do
       Checkout Session
 
   or `{:error, %{change: :payment, reason: text}}` when a paid session lacks
-  a field it needs, or `{:error, %{change: :api_version, reason: text}}`
-  when a Checkout Session event was rendered with another API release than
-  `api_release` (the name after the dot of the pinned version, e.g.
-  `"endive"`; Stripe's monthly versions within a release don't break
-  fields, so only the release is compared). `reason` names the fields and
-  the version, never other values.
+  a field it needs. `reason` names the fields and the event's API version,
+  never other values.
   """
-  def read(%{"type" => type} = event, api_release) when type in @payment_types do
-    case release_of(event["api_version"]) do
-      ^api_release ->
-        read_object(event)
+  def read(%{"type" => type} = event) when type in @payment_types, do: read_object(event)
 
-      _other_release ->
-        {:error,
-         %{
-           change: :api_version,
-           reason: "rendered with API version #{inspect(event["api_version"])}, not release #{api_release}"
-         }}
-    end
-  end
+  def read(_other), do: {:ok, %{change: :none}}
 
-  def read(_other, _api_release), do: {:ok, %{change: :none}}
+  defp read_object(%{"data" => %{"object" => %{} = session}} = event), do: read_checkout(session, event)
 
-  defp read_object(%{"data" => %{"object" => %{} = session}} = event), do: read_checkout(session, event["created"])
+  defp read_object(event), do: unreadable("a Checkout Session event without its object", event)
 
-  defp read_object(_without_object), do: unreadable("a Checkout Session event without its object")
-
-  defp release_of(api_version) when is_binary(api_version) do
-    case String.split(api_version, ".", parts: 2) do
-      [_date, release] -> release
-      [_no_release] -> nil
-    end
-  end
-
-  defp release_of(_missing), do: nil
-
-  defp read_checkout(%{"mode" => @payment_mode, "payment_status" => @paid_status} = session, created) do
+  defp read_checkout(%{"mode" => @payment_mode, "payment_status" => @paid_status} = session, event) do
     with %{"id" => id, "customer" => stripe_customer_id} when is_binary(id) and is_binary(stripe_customer_id) <- session,
-         %DateTime{} = paid_at <- time(created) do
+         %DateTime{} = paid_at <- time(event["created"]) do
       {:ok,
        %{
          change: :payment,
@@ -97,16 +75,20 @@ defmodule Dirmoon.Billing.StripeEvent do
          paid_at: paid_at
        }}
     else
-      _missing -> unreadable("a paid Checkout Session without its id, Customer or event time")
+      _missing -> unreadable("a paid Checkout Session without its id, Customer or event time", event)
     end
   end
 
-  defp read_checkout(_not_paid, _created), do: {:ok, %{change: :none}}
+  defp read_checkout(_not_paid, _event), do: {:ok, %{change: :none}}
 
   defp product(%{"metadata" => %{"product" => product}}), do: product
   defp product(_without_product), do: nil
 
-  defp unreadable(reason), do: {:error, %{change: :payment, reason: reason}}
+  # The version goes into the reason: a field missing from an event of
+  # another API version than dirmoon was written for points at that version.
+  defp unreadable(reason, event) do
+    {:error, %{change: :payment, reason: "#{reason} (API version #{inspect(event["api_version"])})"}}
+  end
 
   defp time(unix_seconds) when is_integer(unix_seconds), do: DateTime.from_unix!(unix_seconds)
   defp time(_missing), do: nil

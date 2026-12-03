@@ -1,6 +1,6 @@
 # Stripe setup
 
-What to do in the Stripe Dashboard so dirmoon can take payments. Written from Stripe's documentation as read on 28 Nov and 2 Dec 2026 (`.claude/work/paid-access/stripe-notes.md` and `.claude/work/research-bundle/stripe-notes.md`); dirmoon has never been run against Stripe, live or sandbox. Points marked *unverified* are not stated on the Stripe pages read; check them in a sandbox first.
+What to do in the Stripe Dashboard so dirmoon can take payments. Written from Stripe's documentation as read on 28 Nov and 2 Dec 2026 (`.claude/work/paid-access/stripe-notes.md` and `.claude/work/research-bundle/stripe-notes.md`); On 3 Dec 2026 both purchases were run once in a Stripe sandbox from a local server (test card, both products, payment counted on the Billing screen), with events forwarded by the Stripe CLI (`2026-11-18.endive`) and from a Dashboard endpoint through a tunnel (`2026-01-28.clover`). Live mode, receipts, refunds and tax have not been run. Points marked *unverified* are not stated on the Stripe pages read; check them in a sandbox first.
 
 dirmoon sells two things, both paid once on Stripe's hosted Checkout (ADR-0004, ADR-0005): a Single Research and a Bundle. Nothing is a subscription, so nothing renews.
 
@@ -33,13 +33,13 @@ dirmoon learns about every payment only from Stripe's webhook. In the Dashboard,
 
 1. **Your account**.
 2. **Payload format: Snapshot**, not Thin, although the form recommends Thin. dirmoon reads the whole Checkout Session from the event (`data.object`, with its `metadata`), which only snapshot events carry.
-3. **API version:** `2026-11-18.endive`, the version dirmoon pins (`api_version` in `config :dirmoon, Dirmoon.Billing.Stripe.HTTP`). It is chosen here and can't be changed after the endpoint is created. On 28 Nov the Dashboard was documented to offer the account's default version or the latest one; any other version needs the API (the `api_version` parameter when creating the endpoint).
+3. **API version:** leave what the form gives, the account's default. dirmoon reads a payment from an event of any API version (tried with `2026-01-28.clover` and `2026-11-18.endive`), so the endpoint's version doesn't have to match the one dirmoon sends its own requests with (`api_version` in `config :dirmoon, Dirmoon.Billing.Stripe.HTTP`). The version can't be changed after the endpoint is created.
 4. **Events:** select exactly these two:
    - `checkout.session.completed`
    - `checkout.session.async_payment_succeeded` (a delayed payment method that succeeds later)
 5. Destination type **Webhook endpoint**, and the **Endpoint URL** `https://<your domain>/webhooks/stripe`.
 
-dirmoon compares only the release name after the dot (`endive`). A Checkout Session event of another release is stored but not acted on: dirmoon answers 422, Stripe retries, and every retry fails the same way, since an event keeps the version it was made with. Set the version before the first payment; to change it, create a new endpoint.
+If a future API version moves a field dirmoon needs (the session's id, Customer, mode or payment status), the event is stored but not acted on: dirmoon answers 422 and logs the event's id and API version, and Stripe retries. Until 3 Dec 2026 dirmoon refused every event of another release than `endive`; a Dashboard endpoint gets the account's default version, so that refused real payments, and the check was removed.
 
 Then copy the endpoint's signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`: on the endpoint's page click **Reveal secret** (later **Click to reveal**). Each endpoint has its own secret, and the sandbox and live endpoints have different ones. Without it the webhook answers 503 and no payment is counted.
 
@@ -86,7 +86,7 @@ stripe listen --latest \
   --forward-to localhost:4000/webhooks/stripe
 ```
 
-It prints `Ready! Your webhook signing secret is whsec_… (^C to quit)`: export that as `STRIPE_WEBHOOK_SECRET` (it stays the same between restarts), with a sandbox `STRIPE_SECRET_KEY`, `STRIPE_PRICE_SINGLE` and `STRIPE_PRICE_BUNDLE`, and restart the server. `--latest` sends events in the latest API version instead of the account's default; dirmoon needs the `endive` release, so if an event is answered 422, check its `api_version` in `stripe_events.payload`.
+It prints `Ready! Your webhook signing secret is whsec_… (^C to quit)`: export that as `STRIPE_WEBHOOK_SECRET` (it stays the same between restarts), with a sandbox `STRIPE_SECRET_KEY`, `STRIPE_PRICE_SINGLE` and `STRIPE_PRICE_BUNDLE`, and restart the server. `--latest` sends events in the latest API version instead of the account's default; if an event is answered 422, the server log names its `api_version` and what was missing.
 
 Accounts signed up in dev after the paying change have Unpaid Access (Accounts that existed before that migration have none and need no change here), so to try paying with a newer Account, take it off first (`iex -S mix`, then `Dirmoon.Billing.set_unpaid_access("you@example.com", false)`). Then open "Billing", buy, and pay on Stripe's page with the test card `4242 4242 4242 4242`, any future expiry date and any three-digit CVC (sandbox only). With the CLI, Checkout sends you back to the "Billing" screen at once instead of waiting for the webhook, so the screen may still be confirming the payment when you arrive; it updates when the event comes in.
 

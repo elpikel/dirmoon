@@ -236,26 +236,40 @@ defmodule Dirmoon.Billing.HandleEventTest do
     assert %StripeEvent{processed_at: %DateTime{}} = stored_event(readable)
   end
 
-  @tag :capture_log
-  test "a paid Bundle rendered with an older API release is kept unprocessed and refused" do
+  test "a paid Bundle rendered with another API release, as a Dashboard endpoint sends it, is counted" do
     account = paying_account()
-    event = %{event("checkout.session.completed", bundle_session(account)) | "api_version" => "2025-02-24.acacia"}
+    event = %{event("checkout.session.completed", bundle_session(account)) | "api_version" => "2026-01-28.clover"}
+
+    assert Billing.handle_event(event) == :ok
+
+    assert [_allowance] = allowances_of(account)
+    assert %StripeEvent{processed_at: %DateTime{}} = stored_event(event)
+  end
+
+  test "a paid checkout rendered with a version without a release name is counted" do
+    account = paying_account()
+    event = %{event("checkout.session.completed", checkout_session(account, %{})) | "api_version" => "2024-06-20"}
+
+    assert Billing.handle_event(event) == :ok
+
+    assert [_allowance] = allowances_of(account)
+  end
+
+  @tag :capture_log
+  test "a paid checkout of another API version that lacks its Customer is refused, and the log names the version" do
+    account = paying_account()
+
+    event =
+      "checkout.session.completed"
+      |> event(checkout_session(account, %{}))
+      |> Map.put("api_version", "2025-02-24.acacia")
+      |> put_in(["data", "object", "customer"], nil)
 
     log = capture_log(fn -> assert Billing.handle_event(event) == {:error, :unreadable_event} end)
 
     assert log =~ event["id"]
     assert log =~ "2025-02-24.acacia"
     assert %StripeEvent{processed_at: nil} = stored_event(event)
-    assert allowances_of(account) == []
-  end
-
-  @tag :capture_log
-  test "a Checkout Session event rendered with a version without a release name is refused" do
-    account = paying_account()
-    event = %{event("checkout.session.completed", bundle_session(account)) | "api_version" => "2024-06-20"}
-
-    capture_log(fn -> assert Billing.handle_event(event) == {:error, :unreadable_event} end)
-
     assert allowances_of(account) == []
   end
 
@@ -312,14 +326,13 @@ defmodule Dirmoon.Billing.HandleEventTest do
     assert %StripeEvent{processed_at: nil} = stored_event(event)
   end
 
-  @tag :capture_log
-  test "a Checkout Session event without an API version is refused" do
+  test "a paid checkout whose event names no API version is counted" do
     account = paying_account()
     event = Map.delete(event("checkout.session.completed", checkout_session(account, %{})), "api_version")
 
-    capture_log(fn -> assert Billing.handle_event(event) == {:error, :unreadable_event} end)
+    assert Billing.handle_event(event) == :ok
 
-    assert allowances_of(account) == []
+    assert [_allowance] = allowances_of(account)
   end
 
   @tag :capture_log

@@ -269,8 +269,7 @@ defmodule Dirmoon.Billing do
 
     * without an id or type: `{:error, :unreadable_event}`, nothing stored
       (it can't be keyed)
-    * a Checkout Session event rendered with another API release than the
-      one `Dirmoon.Billing.Stripe.HTTP` pins, a paid session without its
+    * a paid session without its
       object, id or Customer, or dirmoon's own paid session with a missing
       or unknown product: `{:error, :unreadable_event}`, stored but not
       processed, so the webhook answers non-2xx, Stripe retries for up to
@@ -319,7 +318,7 @@ defmodule Dirmoon.Billing do
   defp process_event(%StripeEvent{processed_at: %DateTime{}}, _event), do: {:ok, nil}
 
   defp process_event(%StripeEvent{} = stored, event) do
-    with {:ok, changed_account_id} <- event |> StripeEvent.read(api_release()) |> apply_change(event),
+    with {:ok, changed_account_id} <- event |> StripeEvent.read() |> apply_change(event),
          {:ok, _processed} <-
            stored |> Ecto.Changeset.change(processed_at: DateTime.utc_now(:second)) |> Repo.update() do
       {:ok, changed_account_id}
@@ -333,16 +332,6 @@ defmodule Dirmoon.Billing do
   end
 
   defp billing_updates_channel(account_id), do: "billing:account:#{account_id}"
-
-  defp api_release do
-    [_date, release] =
-      :dirmoon
-      |> Application.fetch_env!(Stripe.HTTP)
-      |> Keyword.fetch!(:api_version)
-      |> String.split(".", parts: 2)
-
-    release
-  end
 
   defp apply_change({:ok, %{change: :none}}, _event), do: {:ok, nil}
 
