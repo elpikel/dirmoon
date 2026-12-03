@@ -304,11 +304,13 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert document |> LazyHTML.query("#pricing p[id$=how-to-pay]") |> Enum.count() == 0
   end
 
-  test "the nav offers the sample report, then a Pricing link to the pricing section next to Sign in", %{conn: conn} do
+  test "the nav offers the sample report and the guides, then a Pricing link to the pricing section next to Sign in", %{
+    conn: conn
+  } do
     document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
     assert document |> LazyHTML.query("#landing-nav nav a") |> LazyHTML.attribute("id") ==
-             ~w(how-it-works-link sample-report-link pricing-link sign-in-link)
+             ~w(how-it-works-link sample-report-link guides-link pricing-link sign-in-link)
 
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[href='#pricing']") |> squish() == "Pricing"
     assert document |> LazyHTML.query("#landing-nav a#pricing-link[data-variant]") |> Enum.count() == 0

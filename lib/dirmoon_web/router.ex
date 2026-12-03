@@ -84,6 +84,9 @@ defmodule DirmoonWeb.Router do
     get "/business-validation-report", SampleReportController, :index
     get "/business-validation-report/:sample", SampleReportController, :show
     get "/business-validation-report/:sample/:page", SampleReportController, :show
+
+    get "/guides", GuideController, :index
+    get "/guides/:guide", GuideController, :show
   end
 
   # The Plausible proxy: no pipeline, since the script posts events without a CSRF token.

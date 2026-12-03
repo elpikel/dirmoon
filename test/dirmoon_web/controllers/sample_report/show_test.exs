@@ -93,14 +93,17 @@ defmodule DirmoonWeb.Controllers.SampleReport.ShowTest do
     assert conn |> get("/business-validation-report/#{SampleReportHTML.sample()}/not-a-page") |> html_response(404)
   end
 
-  test "the sitemap lists the landing page and every page of the sample" do
+  test "the sitemap lists the landing page, every page of the sample and the guides" do
     sitemap = :dirmoon |> Application.app_dir("priv/static/sitemap.xml") |> File.read!() |> LazyHTML.from_fragment()
     locations = sitemap |> LazyHTML.query("url loc") |> Enum.map(&LazyHTML.text/1)
     site = "https://dirmoon.com"
 
     assert Enum.sort(locations) ==
              Enum.sort([
-               site <> "/" | Enum.map(SampleReportHTML.page_names(), &(site <> SampleReportController.page_path(&1)))
+               site <> "/",
+               site <> "/guides"
+               | Enum.map(SampleReportHTML.page_names(), &(site <> SampleReportController.page_path(&1))) ++
+                   Enum.map(DirmoonWeb.GuideHTML.guides(), &(site <> "/guides/" <> &1.slug))
              ])
   end
 

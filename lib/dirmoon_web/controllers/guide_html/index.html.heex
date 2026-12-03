@@ -1,0 +1,22 @@
+<Layouts.landing>
+  <:nav><PageHTML.site_nav current={:guides} /></:nav>
+
+  <div id="guides" class="mx-auto flex w-full max-w-[720px] min-w-0 flex-col gap-10">
+    <header class="flex flex-col gap-6">
+      <.trail>
+        <:step href={~p"/"}>Home</:step>
+      </.trail>
+      <.headline>
+        Guides to validating a
+        <:underline>business idea</:underline>
+      </.headline>
+      <p
+        id="guides-lead"
+        class="m-0 text-[clamp(18px,1.6vw,21px)] leading-normal text-pretty text-body"
+      >
+        How to find out whether an idea is worth building, before you build it. Every figure in these guides comes from a real research, and each one links to the report it was read from.
+      </p>
+    </header>
+    <.guide_links guides={@guides} place="guides" />
+  </div>
+</Layouts.landing>

@@ -9,14 +9,15 @@ defmodule DirmoonWeb.PageHTML do
   global). It names no example business and shows no example figures.
 
   Plausible counts, besides page views, the named events of
-  `analytics_event/2` (Sign Up on both forms, Sign In and Pricing in the top
-  bar, Sample Report on the two links to the sample report) and a Scroll
+  `analytics_event/2` (Sign Up on both forms, Sign In, Pricing and Guides in
+  the top bar, Sample Report on the two links to the sample report) and a Scroll
   event the first time each `data-track-section` comes into view (`assets/js/track_sections.js`, which reads the event's name
   from the hero's `data-scroll-event`, rendered by `analytics_event_name/1`);
   see the README.
 
   The nav and the journey link to the sample report
-  (`DirmoonWeb.SampleReportController`), whose pages use the same menu,
+  (`DirmoonWeb.SampleReportController`) and the nav to the guides
+  (`DirmoonWeb.GuideController`); their pages use the same menu,
   `site_nav/1`.
 
   The pricing section shows the two ways to pay, one research and the
@@ -41,7 +42,8 @@ defmodule DirmoonWeb.PageHTML do
     pricing: "Pricing",
     scroll: "Scroll",
     sample_report: "Sample Report",
-    how_it_works: "How It Works"
+    how_it_works: "How It Works",
+    guides: "Guides"
   }
 
   @page_title "Validate your business idea with Google search data"
@@ -128,22 +130,23 @@ defmodule DirmoonWeb.PageHTML do
   def sign_up_confirmation_message(email), do: "We sent a sign-in link to #{email}. Check your inbox."
 
   @doc """
-  The site's menu, the same on the landing page and the sample report's
-  pages: "How it works" and "Pricing" (sections of the landing page), the
-  sample report, and "Sign in". On the landing page the two section links
-  stay on the page and are marked current while their section is chosen or
-  on screen (`assets/js/nav_sections.js`); on the sample report's pages its
-  own link is the current page.
+  The site's menu, the same on the landing page, the sample report's pages
+  and the guides: "How it works" and "Pricing" (sections of the landing
+  page), the sample report, the guides, and "Sign in". On the landing page
+  the two section links stay on the page and are marked current while their
+  section is chosen or on screen (`assets/js/nav_sections.js`); on the
+  sample report's pages and on the guides, their own link is the current
+  page.
 
       <.site_nav current={:landing} />
   """
-  attr :current, :atom, required: true, values: [:landing, :sample_report]
+  attr :current, :atom, required: true, values: [:landing, :sample_report, :guides]
 
   def site_nav(assigns) do
     assigns =
       assign(assigns,
         on_landing?: assigns.current == :landing,
-        place: if(assigns.current == :landing, do: "nav", else: "sample-report")
+        place: site_nav_place(assigns.current)
       )
 
     ~H"""
@@ -164,6 +167,14 @@ defmodule DirmoonWeb.PageHTML do
       Sample validation report
     </.link>
     <.link
+      id="guides-link"
+      href={~p"/guides"}
+      aria-current={@current == :guides && "page"}
+      class={[site_nav_link_class(), analytics_event(:guides, place: @place)]}
+    >
+      Guides
+    </.link>
+    <.link
       id="pricing-link"
       href={if(@on_landing?, do: "#pricing", else: ~p"/" <> "#pricing")}
       data-nav-section={@on_landing? && "pricing"}
@@ -181,6 +192,11 @@ defmodule DirmoonWeb.PageHTML do
     </.button>
     """
   end
+
+  # Where a menu click happened, for the events Plausible counts.
+  defp site_nav_place(:landing), do: "nav"
+  defp site_nav_place(:sample_report), do: "sample-report"
+  defp site_nav_place(:guides), do: "guides"
 
   defp site_nav_link_class,
     do: "inline-flex min-h-target-min items-center text-body no-underline transition-colors duration-150 hover:text-ink"

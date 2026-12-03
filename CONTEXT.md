@@ -12,6 +12,10 @@ The terms below are internal (code, schemas, docs); readers never see them. Scre
 A finished report of one real research (the owner's London coffee roastery idea, 2026-12-01), published at `/business-validation-report/coffee-roastery-london` for visitors to see what they would get. Its pages are ordinary templates with fixed text and figures in the site's shared layout; they read nothing from the database and share no code with the results screen. On screen the menu calls it "Sample validation report" and the breadcrumb "Business validation report".
 _Avoid_: demo report, example run
 
+**Guide**:
+A public page with fixed, hand-written text that teaches one thing about validating a business idea, at `/guides/<name>`; `/guides` lists them. A Guide quotes figures only from the **Sample Report** and links each to the sample page it was read from. On screen the menu calls them "Guides".
+_Avoid_: article, blog post
+
 **Account**:
 The business that uses dirmoon and owns its data: every Research Run, Niche and Page belongs to one Account, and a Site Scan belongs to it through its run.
 _Avoid_: Customer (as a model name), tenant, organization, workspace
