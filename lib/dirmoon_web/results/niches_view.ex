@@ -52,7 +52,7 @@ defmodule DirmoonWeb.Results.NichesView do
         sections: sections(by_recommendation),
         highest_demand: niches |> Enum.map(& &1.demand) |> Enum.max(fn -> 0 end),
         start_here_id: start_here && start_here.niche.id,
-        go_count_sentence: by_recommendation |> Map.get(:go, []) |> length() |> go_count_sentence(length(niches)),
+        go_count_sentence: opening_sentence(by_recommendation, length(niches)),
         row_columns: @row_columns
       )
 
@@ -243,6 +243,20 @@ defmodule DirmoonWeb.Results.NichesView do
         listed != [],
         do: Map.put(section, :niches, listed)
   end
+
+  # When every one is a Skip the reason is that nobody searches, not who
+  # holds Google's first page, so the sentence says that instead.
+  defp opening_sentence(by_recommendation, niche_count) do
+    skip_count = by_recommendation |> Map.get(:skip, []) |> length()
+    go_count = by_recommendation |> Map.get(:go, []) |> length()
+
+    if skip_count == niche_count,
+      do: all_skip_sentence(niche_count),
+      else: go_count_sentence(go_count, niche_count)
+  end
+
+  defp all_skip_sentence(1), do: "Almost nobody searches for it."
+  defp all_skip_sentence(niche_count), do: "Almost nobody searches for any of the #{niche_count}."
 
   defp go_count_sentence(1, 1), do: "It is easy to get onto Google's first page, #{@first_page_explained}."
   defp go_count_sentence(0, 1), do: "It isn't easy to get onto Google's first page, #{@first_page_explained}."

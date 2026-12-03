@@ -59,6 +59,42 @@ defmodule Dirmoon.MarketsTest do
     assert {:ok, [%Country{country_code: "PL"}]} = Markets.countries()
   end
 
+  test "the only city with a name keeps the city's own name" do
+    expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "gdansk", country_code: "PL"} ->
+      {:ok, [%{location_code: 1_011_700, name: "Gdańsk,Pomeranian Voivodeship,Poland"}]}
+    end)
+
+    assert Markets.cities_named(%{city: "gdansk", country_code: "PL"}) ==
+             {:ok, [%{location_code: 1_011_700, name: "Gdańsk"}]}
+  end
+
+  test "cities that share a name are told apart by what follows it, without the country, in name order" do
+    expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "Portland", country_code: "US"} ->
+      {:ok,
+       [
+         %{location_code: 1_024_543, name: "Portland,Oregon,United States"},
+         %{location_code: 1_018_687, name: "Portland,Maine,United States"},
+         %{location_code: 9_990_801, name: "Portland"}
+       ]}
+    end)
+
+    assert Markets.cities_named(%{city: "Portland", country_code: "US"}) ==
+             {:ok,
+              [
+                %{location_code: 9_990_801, name: "Portland"},
+                %{location_code: 1_018_687, name: "Portland, Maine"},
+                %{location_code: 1_024_543, name: "Portland, Oregon"}
+              ]}
+  end
+
+  test "no city with a name is an empty list, and the keyword API's failure is passed on" do
+    expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn _request -> {:ok, []} end)
+    assert Markets.cities_named(%{city: "Nowhere", country_code: "US"}) == {:ok, []}
+
+    expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn _request -> {:error, "DataForSEO: HTTP 502"} end)
+    assert Markets.cities_named(%{city: "Portland", country_code: "US"}) == {:error, "DataForSEO: HTTP 502"}
+  end
+
   test "when refreshing old countries fails, the stored countries are still listed" do
     stale_at = DateTime.shift(DateTime.utc_now(:second), day: -(max_age_days() + 1))
     stored = insert(:market_country, fetched_at: stale_at)

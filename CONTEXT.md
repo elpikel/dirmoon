@@ -33,7 +33,7 @@ _Avoid_: Registration, waitlist
 ### Research
 
 **Research Run**:
-One pass of the pipeline for one business description, in one Mode, for one Market and optionally one city. Stored in `research_runs`, with the Market's country and language names copied onto the run when it starts; a run with no country (the whole world) stores instead the country its Google first pages are read from.
+One pass of the pipeline for one business description, in one Mode, for one Market and optionally one city. The city is checked against the keyword API's cities of the country when the run is started: a name several cities share is asked about, and the run keeps the chosen city's name ("Portland, Oregon") and location code. Stored in `research_runs`, with the Market's country and language names copied onto the run when it starts; a run with no country (the whole world) stores instead the country its Google first pages are read from.
 _Avoid_: Job, search, analysis, project
 
 **Market**:

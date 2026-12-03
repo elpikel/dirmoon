@@ -50,6 +50,25 @@ defmodule Dirmoon.ResearchTest do
     assert stored.language_name == language.name
   end
 
+  test "a run started with the city its typed name was checked to mean keeps that city's name and location code" do
+    scope = scope_for(insert(:account))
+    attrs = %{valid_run_attrs() | "city" => "portland"}
+
+    {:ok, run} = Research.start_run(scope, attrs, city: %{location_code: 1_024_543, name: "Portland, Oregon"})
+
+    assert %Run{city: "Portland, Oregon", city_location_code: 1_024_543} = Repo.reload!(run)
+  end
+
+  test "a whole-world run keeps no city, whatever was checked" do
+    scope = scope_for(insert(:account))
+    insert(:market_country, country_code: Markets.first_page_country_code())
+    attrs = %{valid_run_attrs() | "country_code" => ""}
+
+    {:ok, run} = Research.start_run(scope, attrs, city: %{location_code: 1_024_543, name: "Portland, Oregon"})
+
+    assert %Run{city: nil, city_location_code: nil} = Repo.reload!(run)
+  end
+
   test "a posted location code is ignored: the run takes the stored country's" do
     scope = scope_for(insert(:account))
     country = insert(:market_country)

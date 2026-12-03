@@ -48,6 +48,7 @@ defmodule DirmoonWeb.NewResearchLive do
     "US" => "USA America"
   }
   @mode :new_idea
+  @nothing_asked [city_matches: [], city_problem: nil]
 
   @example_prompts [
     %{
@@ -168,6 +169,41 @@ defmodule DirmoonWeb.NewResearchLive do
                     class={row_field_class()}
                   />
                 </div>
+                <div
+                  :if={@city_matches != []}
+                  id="research-city-matches"
+                  role="group"
+                  aria-labelledby="research-city-matches-label"
+                  class="flex flex-col gap-2.5 rounded-control border border-app-line-strong bg-app-field px-3.5 py-3"
+                >
+                  <p
+                    id="research-city-matches-label"
+                    role="status"
+                    class="m-0 flex items-start gap-2 text-sm leading-normal text-on-app"
+                  >
+                    <.icon name="hero-map-pin" class="mt-0.5 size-4 shrink-0 text-on-app-muted" />
+                    <span>More than one place has this name. Which one do you mean?</span>
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <.chip
+                      :for={match <- @city_matches}
+                      id={"research-city-match-#{match.location_code}"}
+                      phx-click="choose_city"
+                      phx-value-code={match.location_code}
+                    >
+                      {match.name}
+                    </.chip>
+                  </div>
+                </div>
+                <p
+                  :if={@city_problem}
+                  id="research-city-problem"
+                  role="alert"
+                  class="m-0 flex items-start gap-2 text-sm leading-normal text-on-app"
+                >
+                  <.icon name="hero-exclamation-circle" class="mt-0.5 size-5 shrink-0 text-app-warn" />
+                  <span>{@city_problem}</span>
+                </p>
                 <p
                   :if={!@markets_problem}
                   id="research-language-hint"
@@ -337,7 +373,10 @@ defmodule DirmoonWeb.NewResearchLive do
        page_title: "New research",
        example_prompts: @example_prompts,
        params: initial_params,
-       researches_left: Billing.researches_left(scope)
+       researches_left: Billing.researches_left(scope),
+       city_matches: [],
+       city_problem: nil,
+       chosen_city: nil
      )
      |> assign_market_options()
      |> assign_form(changeset)
@@ -361,20 +400,80 @@ defmodule DirmoonWeb.NewResearchLive do
     end
   end
 
+  def handle_event("choose_city", %{"code" => code}, socket) do
+    case Enum.find(socket.assigns.city_matches, &(Integer.to_string(&1.location_code) == code)) do
+      nil ->
+        {:noreply, socket}
+
+      city ->
+        params = Map.put(socket.assigns.params, "city", city.name)
+        chosen = Map.put(city, :country_code, Map.get(params, "country_code"))
+
+        {:noreply, socket |> validate(params) |> assign(:chosen_city, chosen)}
+    end
+  end
+
   def handle_event("start", %{"run" => form_params}, socket) do
     params = new_idea_params(form_params)
 
-    case Research.start_run(socket.assigns.current_scope, params) do
-      {:ok, run} ->
-        {:noreply, push_navigate(socket, to: ~p"/app/runs/#{run}")}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, socket |> assign(:params, params) |> assign_form(changeset)}
-
-      {:error, :no_researches_left} ->
-        {:noreply, socket |> assign(:params, params) |> assign(:researches_left, 0)}
+    case checked_city(socket, params) do
+      {:ok, start_options} -> {:noreply, start(socket, params, start_options)}
+      {:ask, asked} -> {:noreply, socket |> validate(params) |> assign(Keyword.merge(@nothing_asked, asked))}
     end
   end
+
+  defp start(socket, params, start_options) do
+    case Research.start_run(socket.assigns.current_scope, params, start_options) do
+      {:ok, run} ->
+        push_navigate(socket, to: ~p"/app/runs/#{run}")
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        socket |> assign(:params, params) |> assign_form(changeset)
+
+      {:error, :no_researches_left} ->
+        socket |> assign(:params, params) |> assign(:researches_left, 0)
+    end
+  end
+
+  # Which city the typed name means, before a research is spent on it: a
+  # name several cities share is asked about, one no city has is said so.
+  # A form that can't start anyway (invalid, or no research left) is not
+  # looked up: starting it says why.
+  defp checked_city(socket, params) do
+    %{current_scope: scope, chosen_city: chosen, researches_left: researches_left} = socket.assigns
+    typed = typed_city(params)
+
+    cond do
+      typed == "" or researches_left == 0 or not Research.change_run(scope, params).valid? -> {:ok, []}
+      chosen?(chosen, params) -> {:ok, [city: chosen]}
+      true -> looked_up_city(typed, Map.get(params, "country_code"))
+    end
+  end
+
+  defp looked_up_city(typed, country_code) do
+    case Markets.cities_named(%{city: typed, country_code: country_code}) do
+      {:ok, [city]} ->
+        {:ok, [city: city]}
+
+      {:ok, []} ->
+        {:ask,
+         city_problem:
+           "I can't find a city with this name in the country you picked. Check the spelling, or clear the field to research the whole country."}
+
+      {:ok, cities} ->
+        {:ask, city_matches: cities}
+
+      {:error, _reason} ->
+        {:ask, city_problem: "I couldn't check the city just now. Try again in a moment."}
+    end
+  end
+
+  defp typed_city(params), do: params |> Map.get("city", "") |> to_string() |> String.trim()
+
+  defp chosen?(%{name: name, country_code: country_code}, params),
+    do: name == typed_city(params) and country_code == Map.get(params, "country_code")
+
+  defp chosen?(nil, _params), do: false
 
   defp validate(socket, form_params) do
     params = new_idea_params(form_params)
@@ -385,8 +484,19 @@ defmodule DirmoonWeb.NewResearchLive do
       |> Map.put(:action, :validate)
 
     socket
+    |> forget_city_unless_same(params)
     |> assign(:params, params)
     |> assign_form(changeset)
+  end
+
+  # What was asked or said about the city holds only for that city in that
+  # country: typing another, or picking another country, drops it.
+  defp forget_city_unless_same(socket, params) do
+    place = &{typed_city(&1), Map.get(&1, "country_code")}
+
+    if place.(params) == place.(socket.assigns.params),
+      do: socket,
+      else: assign(socket, city_matches: [], city_problem: nil, chosen_city: nil)
   end
 
   defp assign_form(socket, changeset) do

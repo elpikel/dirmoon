@@ -110,6 +110,9 @@ defmodule Dirmoon.DataForSEO.Demo do
   end
 
   @impl DataForSEO
+  def cities_named(%{city: city}), do: {:ok, [%{location_code: @city_location_code, name: "#{city},#{@marker}"}]}
+
+  @impl DataForSEO
   def countries, do: {:ok, @countries}
 
   @impl DataForSEO

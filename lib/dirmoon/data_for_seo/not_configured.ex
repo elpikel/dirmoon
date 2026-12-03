@@ -31,6 +31,9 @@ defmodule Dirmoon.DataForSEO.NotConfigured do
   def find_location(_request), do: not_configured()
 
   @impl Dirmoon.DataForSEO
+  def cities_named(_request), do: not_configured()
+
+  @impl Dirmoon.DataForSEO
   def countries, do: not_configured()
 
   @impl Dirmoon.DataForSEO

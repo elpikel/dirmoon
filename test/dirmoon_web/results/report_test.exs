@@ -2,8 +2,10 @@ defmodule DirmoonWeb.Results.ReportTest do
   use Dirmoon.DataCase, async: true
 
   alias Dirmoon.Niches
+  alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.Research.Run
   alias DirmoonWeb.Results.Report
+  alias DirmoonWeb.RunDisplay
 
   test "a research whose results are ready gives every view's data: the answer, the ranked lists and the counts" do
     run = ready_run()
@@ -70,10 +72,35 @@ defmodule DirmoonWeb.Results.ReportTest do
              Enum.find(rows, &(&1.id == unmeasured.id))
   end
 
+  test "a run judged on its city says how often each search is typed in the country and in the city" do
+    run = ready_run(%{city: "Płock", city_location_code: 9_990_701})
+    niche = niche_with_phrase(run, %{volume: 2_900, labels: nil})
+    counted = RunPhrase |> Repo.get_by!(run_id: run.id, cluster_id: niche.id) |> Repo.preload(:phrase)
+    insert(:metrics, phrase: counted.phrase, location_code: run.city_location_code, search_volume: 0, cpc: nil)
+    uncounted = insert(:run_phrase, run: run)
+    country = RunDisplay.place_phrase(:country, run)
+
+    %{kept_rows: rows} = Report.build(run, [:kept_rows])
+
+    assert Enum.find(rows, &(&1.id == counted.id)).figures ==
+             "typed 2,900 times a month #{country}, 0 in Płock · ad click price: no ads"
+
+    assert Enum.find(rows, &(&1.id == uncounted.id)).figures ==
+             "too few searches to measure #{country}, too few to measure in Płock · ad click price: no ads"
+  end
+
+  test "a city run with no city figures is judged on its country, and its rows say one count" do
+    run = ready_run(%{city: "Płock", city_location_code: 9_990_702})
+    niche_with_phrase(run, %{volume: 2_900, labels: nil})
+
+    assert %{kept_rows: [%{figures: "typed 2,900 times a month · ad click price: no ads"}]} =
+             Report.build(run, [:kept_rows])
+  end
+
   test "an Existing Site run's rows say where the site shows up, and its summaries name the site's page" do
     run = ready_run(%{mode: :existing_site, domain: "strona-testowa.example"})
     niche = niche_with_phrase(run, %{volume: 300, labels: nil})
-    ranked = Repo.get_by!(Dirmoon.Phrases.RunPhrase, run_id: run.id, cluster_id: niche.id)
+    ranked = Repo.get_by!(RunPhrase, run_id: run.id, cluster_id: niche.id)
     ranked |> Ecto.Changeset.change(current_position: Decimal.new("12.0")) |> Repo.update!()
     unranked = insert(:run_phrase, run: run, niche: niche)
     site_scan = insert(:site_scan, run: run, status: :done, facts: %{"matching" => %{"done" => true}})

@@ -41,6 +41,34 @@ defmodule Dirmoon.Markets do
   def languages, do: stored_or_fetched(Language)
 
   @doc """
+  The cities of the country with `country_code` that the typed `city` can
+  mean, as the keyword API lists them (`DataForSEO.cities_named/1`, free and
+  asked every time): "Portland" is every Portland of the country,
+  "Portland, Oregon" the one in Oregon. Each has its `location_code` and
+  the `name` a run keeps for it: the city's own name when it is the only
+  one, otherwise the name with what tells it from the others, without the
+  country ("Portland, Oregon"). Sorted by name.
+
+  Returns `{:ok, [%{location_code: integer, name: String.t()}]}` (empty for
+  none) or the keyword API's `{:error, reason}`.
+  """
+  def cities_named(%{city: city, country_code: country_code}) when is_binary(city) and is_binary(country_code) do
+    with {:ok, cities} <- DataForSEO.cities_named(%{city: city, country_code: country_code}) do
+      {:ok, cities |> named_apart() |> Enum.sort_by(& &1.name)}
+    end
+  end
+
+  defp named_apart([%{name: name} = only_city]), do: [%{only_city | name: name |> String.split(",") |> hd()}]
+  defp named_apart(cities), do: Enum.map(cities, &%{&1 | name: without_country(&1.name)})
+
+  defp without_country(name) do
+    case String.split(name, ",") do
+      [city_only] -> city_only
+      parts -> parts |> Enum.drop(-1) |> Enum.join(", ")
+    end
+  end
+
+  @doc """
   The stored country and language with the given codes, each nil when the
   code is missing or not in the stored lists, and, for no country (the
   whole world), the stored country its first pages are read from

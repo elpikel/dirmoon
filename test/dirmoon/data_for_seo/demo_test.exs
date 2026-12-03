@@ -88,6 +88,13 @@ defmodule Dirmoon.DataForSEO.DemoTest do
     assert Decimal.equal?(cost, 0)
   end
 
+  test "any city name means one city, the demo location" do
+    {:ok, %{location_code: location_code}} = Demo.find_location(%{city: "Gdańsk", country_code: "PL"})
+
+    assert {:ok, [%{location_code: ^location_code, name: "Gdańsk," <> _marker}]} =
+             Demo.cities_named(%{city: "Gdańsk", country_code: "PL"})
+  end
+
   test "any city resolves to the demo location" do
     assert {:ok, %{location_code: location_code, name: name, raw: %{"demo" => true}, cost: cost}} =
              Demo.find_location(%{city: "Gdańsk", country_code: "PL"})

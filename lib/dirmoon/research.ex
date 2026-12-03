@@ -68,6 +68,13 @@ defmodule Dirmoon.Research do
   Cost includes them. They come from the server's own state, never from the
   form's params.
 
+  `options[:city]` is the city the typed name was checked to mean
+  (`Dirmoon.Markets.cities_named/1`), `%{location_code:, name:}`: the run
+  keeps that name and location code in place of the typed text, so Step 3
+  never has to guess which city was meant. It comes from the server's own
+  lookup, never from the form's params; without it the typed city is kept
+  and Step 3 resolves it.
+
   The form is checked first, so a rejected run returns `{:error, changeset}`
   and spends nothing. A valid one spends a research
   (`Dirmoon.Billing.spend_research/1`, which locks the Account's row) and
@@ -77,7 +84,7 @@ defmodule Dirmoon.Research do
   def start_run(%Scope{} = scope, attrs, options \\ []) do
     ledger_entries = Keyword.get(options, :ledger_entries, [])
 
-    changeset = change_run(scope, attrs)
+    changeset = scope |> change_run(attrs) |> put_city(Keyword.get(options, :city))
 
     Repo.transact(fn ->
       with {:ok, _valid_run} <- Ecto.Changeset.apply_action(changeset, :insert),
@@ -91,6 +98,17 @@ defmodule Dirmoon.Research do
       end
     end)
   end
+
+  # A run for the whole world has no city, whatever was checked.
+  defp put_city(changeset, %{location_code: location_code, name: name})
+       when is_integer(location_code) and is_binary(name) do
+    case Ecto.Changeset.get_field(changeset, :country_code) do
+      nil -> changeset
+      _country_code -> Ecto.Changeset.change(changeset, city: name, city_location_code: location_code)
+    end
+  end
+
+  defp put_city(changeset, nil), do: changeset
 
   @doc """
   The Scope's Account's run with the given id, its Steps in order, or nil.

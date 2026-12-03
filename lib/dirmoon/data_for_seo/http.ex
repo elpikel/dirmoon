@@ -232,6 +232,22 @@ defmodule Dirmoon.DataForSEO.HTTP do
   def find_location(%{country_code: _invalid_country_code}), do: {:error, :invalid_country_code}
 
   @impl DataForSEO
+  def cities_named(%{city: city, country_code: <<first, second>> = country_code})
+      when ascii_letter?(first) and ascii_letter?(second) do
+    with {:ok, %{result: locations}} <-
+           send_request(method: :get, url: "#{@locations_path}/#{String.downcase(country_code)}") do
+      {:ok,
+       for(
+         %{"location_code" => location_code, "location_name" => name} when is_integer(location_code) <-
+           matching_cities(locations, city),
+         do: %{location_code: location_code, name: name}
+       )}
+    end
+  end
+
+  def cities_named(%{country_code: _invalid_country_code}), do: {:error, :invalid_country_code}
+
+  @impl DataForSEO
   def countries do
     with {:ok, %{result: locations}} <- send_request(method: :get, url: @locations_path) do
       {:ok,
@@ -515,20 +531,29 @@ defmodule Dirmoon.DataForSEO.HTTP do
 
   defp breadcrumb_site(_missing), do: nil
 
-  defp find_city(locations, city) do
-    wanted = comparable(city)
+  defp find_city(locations, city), do: locations |> matching_cities(city) |> List.first()
 
-    Enum.find(locations, fn location ->
-      location["location_type"] == @city_location_type and city_part(location["location_name"]) == wanted
-    end)
+  # The locations of type City whose name starts with what was typed, part
+  # by part: "Portland" is every Portland of the country, "Portland, Oregon"
+  # the one in Oregon ("Portland,Oregon,United States").
+  defp matching_cities(locations, city) do
+    case name_parts(city) do
+      [] ->
+        []
+
+      wanted ->
+        for %{"location_type" => @city_location_type, "location_name" => name} = location when is_binary(name) <-
+              locations,
+            name |> name_parts() |> List.starts_with?(wanted),
+            do: location
+    end
   end
 
-  defp city_part(location_name) do
-    location_name
-    |> to_string()
-    |> String.split(",", parts: 2)
-    |> List.first()
-    |> comparable()
+  defp name_parts(name) do
+    name
+    |> String.split(",")
+    |> Enum.map(&comparable/1)
+    |> Enum.reject(&(&1 == ""))
   end
 
   defp comparable(name) do

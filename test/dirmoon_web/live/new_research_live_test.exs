@@ -637,6 +637,11 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     market = store_market_lists()
     {:ok, view, _html} = live(conn, ~p"/app/research/new")
+    country_code = market.country.country_code
+
+    Mox.expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "olsztyn", country_code: ^country_code} ->
+      {:ok, [%{location_code: 9_990_811, name: "Olsztyn,Warmian-Masurian Voivodeship,Poland"}]}
+    end)
 
     result =
       view
@@ -646,7 +651,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
           "description" => "Wypożyczalnia kajaków nad jeziorem, spływy z przewodnikiem",
           "country_code" => market.country.country_code,
           "language_code" => market.language.language_code,
-          "city" => "Olsztyn"
+          "city" => " olsztyn "
         }
       })
 
@@ -657,6 +662,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     assert run.account_id == scope.account.id
     assert run.description == "Wypożyczalnia kajaków nad jeziorem, spływy z przewodnikiem"
     assert run.city == "Olsztyn"
+    assert run.city_location_code == 9_990_811
     assert run.country_code == market.country.country_code
     assert run.country_name == market.country.name
     assert run.language_code == market.language.language_code
@@ -859,6 +865,116 @@ defmodule DirmoonWeb.NewResearchLiveTest do
     refute has_element?(view, "#app-note")
   end
 
+  test "a city name several places share is asked about, and the research starts in the one picked", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    Mox.expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "Portland"} ->
+      {:ok,
+       [
+         %{location_code: 1_024_543, name: "Portland,Oregon,United States"},
+         %{location_code: 1_018_687, name: "Portland,Maine,United States"}
+       ]}
+    end)
+
+    params = new_idea_params(market, %{"city" => "Portland"})
+    view |> element("#research-form") |> render_submit(%{"run" => params})
+
+    assert Repo.aggregate(Run, :count) == 0
+    assert has_element?(view, "#research-city-matches #research-city-matches-label[role=status]")
+    assert has_element?(view, "#research-city-matches button#research-city-match-1018687", "Portland, Maine")
+    assert has_element?(view, "#research-city-matches button#research-city-match-1024543", "Portland, Oregon")
+    refute has_element?(view, "#research-city-problem")
+
+    view |> element("#example-prompt-1") |> render_click()
+    assert has_element?(view, "#research-city-matches")
+
+    render_click(view, "choose_city", %{"code" => "1"})
+    assert has_element?(view, "#research-city-matches")
+
+    view |> element("#research-city-match-1024543") |> render_click()
+
+    refute has_element?(view, "#research-city-matches")
+    assert has_element?(view, "#research-city[value='Portland, Oregon']")
+
+    result =
+      view
+      |> element("#research-form")
+      |> render_submit(%{"run" => %{params | "city" => "Portland, Oregon"}})
+
+    assert {:error, {:live_redirect, %{to: "/app/runs/" <> run_id}}} = result
+    assert %Run{city: "Portland, Oregon", city_location_code: 1_024_543} = Repo.get!(Run, run_id)
+  end
+
+  test "a city picked is forgotten once another city is typed or another country chosen", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+    params = new_idea_params(market, %{"city" => "Portland"})
+
+    Mox.expect(Dirmoon.DataForSEOMock, :cities_named, 2, fn
+      %{city: "Portland"} ->
+        {:ok,
+         [
+           %{location_code: 1_024_543, name: "Portland,Oregon,United States"},
+           %{location_code: 1_018_687, name: "Portland,Maine,United States"}
+         ]}
+
+      %{city: "Portland, Oregon"} ->
+        {:ok, [%{location_code: 1_024_543, name: "Portland,Oregon,United States"}]}
+    end)
+
+    view |> element("#research-form") |> render_submit(%{"run" => params})
+    view |> element("#research-city-match-1018687") |> render_click()
+    view |> element("#research-form") |> render_change(%{"run" => %{params | "city" => "Portland, Oregon"}})
+
+    result =
+      view
+      |> element("#research-form")
+      |> render_submit(%{"run" => %{params | "city" => "Portland, Oregon"}})
+
+    assert {:error, {:live_redirect, %{to: "/app/runs/" <> run_id}}} = result
+    assert %Run{city: "Portland", city_location_code: 1_024_543} = Repo.get!(Run, run_id)
+  end
+
+  test "a city no place in the country has, or one that couldn't be checked, starts nothing and says so", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+    params = new_idea_params(market, %{"city" => "Portlnad"})
+
+    Mox.expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "Portlnad"} -> {:ok, []} end)
+    view |> element("#research-form") |> render_submit(%{"run" => params})
+
+    assert has_element?(view, "#research-city-problem[role=alert]", "I can't find a city with this name")
+    refute has_element?(view, "#research-city-matches")
+
+    view |> element("#research-form") |> render_change(%{"run" => %{params | "city" => "Portland"}})
+    refute has_element?(view, "#research-city-problem")
+
+    Mox.expect(Dirmoon.DataForSEOMock, :cities_named, 1, fn %{city: "Portland"} -> {:error, "DataForSEO: HTTP 502"} end)
+    view |> element("#research-form") |> render_submit(%{"run" => %{params | "city" => "Portland"}})
+
+    assert has_element?(view, "#research-city-problem[role=alert]", "I couldn't check the city just now")
+    refute render(view) =~ "HTTP 502"
+    assert Repo.aggregate(Run, :count) == 0
+  end
+
+  test "a form that can't start anyway doesn't look its city up", %{conn: conn} do
+    %{conn: conn} = sign_up_and_log_in_user(%{conn: conn})
+    market = store_market_lists()
+    {:ok, view, _html} = live(conn, ~p"/app/research/new")
+
+    view
+    |> element("#research-form")
+    |> render_submit(%{"run" => new_idea_params(market, %{"city" => "Portland", "description" => ""})})
+
+    assert Repo.aggregate(Run, :count) == 0
+    refute has_element?(view, "#research-city-matches")
+    refute has_element?(view, "#research-city-problem")
+  end
+
   test "with no research left the form stays fillable", %{conn: conn} do
     %{conn: conn} = log_in_paying_user(conn)
     market = store_market_lists()
@@ -882,7 +998,7 @@ defmodule DirmoonWeb.NewResearchLiveTest do
 
     view
     |> element("#research-form")
-    |> render_submit(%{"run" => new_idea_params(market, %{})})
+    |> render_submit(%{"run" => new_idea_params(market, %{"city" => "Portland"})})
 
     assert has_element?(view, "#research-actions #no-researches-left", "You have no research left.")
     assert has_element?(view, "#research-actions a#buy-research")

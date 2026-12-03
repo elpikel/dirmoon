@@ -76,6 +76,7 @@ defmodule Dirmoon.DataForSEO do
   @type linking_sites_request :: %{domains: [String.t()]}
   @type linking_sites_row :: %{domain: String.t(), linking_sites: non_neg_integer()}
   @type linking_sites_unavailable :: %{message: String.t(), raw: map(), cost: Decimal.t()}
+  @type city :: %{location_code: integer(), name: String.t()}
   @type country :: %{country_code: String.t(), location_code: integer(), name: String.t()}
   @type language :: %{language_code: String.t(), name: String.t()}
 
@@ -90,6 +91,7 @@ defmodule Dirmoon.DataForSEO do
   @callback linking_sites(linking_sites_request()) ::
               answer(linking_sites_row()) | {:error, {:linking_sites_unavailable, linking_sites_unavailable()}}
   @callback find_location(location_request()) :: {:ok, location()} | {:error, :not_found | term()}
+  @callback cities_named(location_request()) :: {:ok, [city()]} | {:error, term()}
   @callback countries() :: {:ok, [country()]} | {:error, term()}
   @callback languages() :: {:ok, [language()]} | {:error, term()}
 
@@ -213,6 +215,15 @@ defmodule Dirmoon.DataForSEO do
   @doc "The location code of a city in a country, or `{:error, :not_found}`."
   @spec find_location(location_request()) :: {:ok, location()} | {:error, :not_found | term()}
   def find_location(request), do: adapter().find_location(request)
+
+  @doc """
+  Every city of a country whose name starts with what was typed, part by
+  part ("Portland" is every Portland, "Portland, Oregon" the one in Oregon),
+  each with its location code and the keyword API's own name for it
+  ("Portland,Oregon,United States"); an empty list for none. At no cost.
+  """
+  @spec cities_named(location_request()) :: {:ok, [city()]} | {:error, term()}
+  def cities_named(request), do: adapter().cities_named(request)
 
   @doc "Every country the keyword endpoints target (Google Ads locations of type Country), at no cost."
   @spec countries() :: {:ok, [country()]} | {:error, term()}

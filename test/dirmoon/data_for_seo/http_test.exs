@@ -788,6 +788,41 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
     assert {:ok, %{location_code: 1_011_800}} = HTTP.find_location(%{city: " Łódź ", country_code: "PL"})
   end
 
+  test "the cities with a name are every city location of the country whose name starts with what was typed" do
+    stub_json(portlands_body())
+
+    assert HTTP.cities_named(%{city: "portland", country_code: "US"}) ==
+             {:ok,
+              [
+                %{location_code: 1_018_687, name: "Portland,Maine,United States"},
+                %{location_code: 1_024_543, name: "Portland,Oregon,United States"}
+              ]}
+
+    assert_received {:request, %{method: "GET", path: "/v3/keywords_data/google_ads/locations/us"}}
+
+    assert HTTP.cities_named(%{city: " Portland ,  oregon", country_code: "US"}) ==
+             {:ok, [%{location_code: 1_024_543, name: "Portland,Oregon,United States"}]}
+
+    assert HTTP.cities_named(%{city: "Oregon", country_code: "US"}) == {:ok, []}
+    assert HTTP.cities_named(%{city: "Portland, Texas", country_code: "US"}) == {:ok, []}
+    assert HTTP.cities_named(%{city: " , ", country_code: "US"}) == {:ok, []}
+  end
+
+  test "a city typed with its region resolves to that one" do
+    stub_json(portlands_body())
+
+    assert {:ok, %{location_code: 1_024_543}} = HTTP.find_location(%{city: "Portland, Oregon", country_code: "US"})
+  end
+
+  test "the cities with a name can't be asked for without a two-letter country code, and a failed request is its message" do
+    assert HTTP.cities_named(%{city: "Portland", country_code: "USA"}) == {:error, :invalid_country_code}
+
+    stub_json(%{"status_code" => 40_000, "status_message" => "You can set only one task at a time."}, 400)
+
+    assert HTTP.cities_named(%{city: "Portland", country_code: "US"}) ==
+             {:error, "DataForSEO: You can set only one task at a time."}
+  end
+
   test "a city the country has no city location for is not found" do
     stub_json(locations_body())
 
@@ -981,6 +1016,46 @@ defmodule Dirmoon.DataForSEO.HTTPTest do
             type: "City"
           }),
           location(%{code: 9_999_999, name: "Nowhere", parent: nil, country_code: nil, type: "Country"})
+        ]
+      }
+    })
+  end
+
+  defp portlands_body do
+    envelope(%{
+      cost: 0,
+      task: %{
+        "status_code" => 20_000,
+        "status_message" => "Ok.",
+        "cost" => 0,
+        "path" => ["v3", "keywords_data", "google_ads", "locations", "us"],
+        "result" => [
+          location(%{code: 2840, name: "United States", parent: nil, country_code: "US", type: "Country"}),
+          location(%{code: 21_170, name: "Oregon,United States", parent: 2840, country_code: "US", type: "State"}),
+          location(%{
+            code: 1_018_687,
+            name: "Portland,Maine,United States",
+            parent: 21_153,
+            country_code: "US",
+            type: "City"
+          }),
+          location(%{
+            code: 1_024_543,
+            name: "Portland,Oregon,United States",
+            parent: 21_170,
+            country_code: "US",
+            type: "City"
+          }),
+          location(%{
+            code: 9_058_761,
+            name: "Portland,Oregon,United States",
+            parent: 21_170,
+            country_code: "US",
+            type: "Airport"
+          }),
+          location(%{code: nil, name: "Portland,Nowhere,United States", parent: nil, country_code: "US", type: "City"}),
+          location(%{code: 1_024_544, name: nil, parent: 21_170, country_code: "US", type: "City"}),
+          "not a location"
         ]
       }
     })

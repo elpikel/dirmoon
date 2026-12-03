@@ -21,6 +21,7 @@ defmodule DirmoonWeb.Results.Report do
   alias Dirmoon.SiteScans
   alias DirmoonWeb.PageComparison
   alias DirmoonWeb.Results.Figures
+  alias DirmoonWeb.RunDisplay
 
   @kept_rows_limit 500
   @lists [:kept_rows, :left_out_reasons]
@@ -122,23 +123,40 @@ defmodule DirmoonWeb.Results.Report do
 
   defp kept_rows(run, summaries) do
     names = Map.new(summaries, &{&1.niche.id, &1.niche.name})
+    place = judged_place(run, summaries)
 
     run
     |> Phrases.list_for_run(%{status: :kept, limit: @kept_rows_limit})
-    |> Enum.map(&kept_row(&1, %{names: names, mode: run.mode}))
+    |> Enum.map(&kept_row(&1, %{names: names, run: run, place: place}))
   end
 
-  defp kept_row(run_phrase, %{names: names, mode: mode}) do
+  defp judged_place(_run, [%{place: place} | _summaries]), do: place
+  defp judged_place(run, []), do: Phrases.judged_place(run)
+
+  defp kept_row(run_phrase, %{names: names, run: run} = shown) do
     %{
       id: run_phrase.id,
       phrase: run_phrase.phrase.phrase,
       figures:
-        "#{typed_words(run_phrase.metrics)} · ad click price: #{click_price_words(run_phrase.metrics)}" <>
-          position_figure(mode, run_phrase.current_position),
+        "#{typed_figure(run_phrase, shown)} · ad click price: #{click_price_words(run_phrase.metrics)}" <>
+          position_figure(run.mode, run_phrase.current_position),
       quick_win?: Phrases.quick_win?(run_phrase.current_position),
       note: niche_note(Map.get(names, run_phrase.cluster_id))
     }
   end
+
+  # A run judged on its city says both counts, each with its place: the
+  # Niches above count the city's searches, so the country's figure alone
+  # would read as contradicting them.
+  defp typed_figure(run_phrase, %{place: :city, run: run}) do
+    "#{typed_words(run_phrase.metrics)} #{RunDisplay.place_phrase(:country, run)}, " <>
+      "#{city_count(run_phrase.city_metrics)} #{RunDisplay.place_phrase(:city, run)}"
+  end
+
+  defp typed_figure(run_phrase, _country_or_world), do: typed_words(run_phrase.metrics)
+
+  defp city_count(%{search_volume: volume}) when is_integer(volume), do: Format.integer(volume)
+  defp city_count(_no_volume), do: "too few to measure"
 
   defp page_comparison(%{run: %Run{mode: :existing_site} = run, niche: niche, price_check: %PriceCheck{} = price_check}),
     do: PageComparison.build(%{run: run, price_check: price_check, site: SiteScans.niche_comparison(run, niche.id)})

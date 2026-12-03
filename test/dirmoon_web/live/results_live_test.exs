@@ -1185,6 +1185,23 @@ defmodule DirmoonWeb.ResultsLiveTest do
     refute has_element?(view, "#my-pick button, #my-pick a")
   end
 
+  test "when every one is a Skip the headline says almost nobody searches, not who holds the first page",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+
+    for {total, sentence} <- [
+          {1, "Almost nobody searches for it."},
+          {4, "Almost nobody searches for any of the 4."}
+        ] do
+      run = awaiting_choice_run(scope)
+      Enum.each(1..total, fn _number -> niche_with_search(run: run) end)
+
+      {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?view=topics")
+
+      assert view |> element_text("#niches-go-count") |> String.trim() == sentence
+    end
+  end
+
   test "a single topic that isn't Go says it isn't easy to get onto Google's first page", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
