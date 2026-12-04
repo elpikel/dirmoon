@@ -205,7 +205,7 @@ _Avoid_: Credit, balance
 How many Briefs and how many Price Checks one Research Run includes (configured). Applies to every run, an Unpaid Access Account's too. A failed Brief doesn't count; a failed Price Check does, but running it again is always allowed. Only the Price Check cap is shown (on the Billing screen) or reachable; the Brief cap (`briefs_per_research`) stays in config and code but is shown nowhere, since a Brief can no longer be started.
 
 **Unpaid Access**:
-A mark on an Account that lets it start Research Runs without an Allowance: the owner's own Account, a tester's. Only the owner sets it, from the server console; in dev, and in production while payments are off, every Account signed up after the paying change gets it.
+A mark on an Account that lets it start Research Runs without an Allowance: the owner's own Account, a tester's. Only the owner sets it, from the server console; a new Account never gets it by itself.
 _Avoid_: Free plan, trial
 
 **Stripe Event**:

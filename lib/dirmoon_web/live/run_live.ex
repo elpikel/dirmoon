@@ -2,8 +2,9 @@ defmodule DirmoonWeb.RunLive do
   @moduledoc """
   Screen 2, Research in progress (`/app/runs/:id`), in the app shell: the
   run's seven Steps on the left (Step 8, the Brief, is never shown), the running Step's detail on the right with
-  the actions at its bottom, the status sentence in the status row, stop
-  and resume. Updates live from the run's PubSub topic and goes to the
+  the actions at its bottom, the status sentence in the status row, and
+  resume for a stopped or failed run (a running run can't be stopped from
+  the screen). Updates live from the run's PubSub topic and goes to the
   results once Step 7 finishes. An Existing Site run also says in one line
   where its Site Scan stands, with a link to "Your site" (`DirmoonWeb.SiteScanLive`), updated from the scan's topic. See
   `docs/design/README.md` section 8.3 and `docs/design/reference/run.html`.
@@ -134,16 +135,6 @@ defmodule DirmoonWeb.RunLive do
           </p>
 
           <div class="mt-auto flex flex-wrap items-center gap-2.5">
-            <.button
-              :if={@run.status == :running}
-              id="stop-run"
-              variant="outline"
-              size="large"
-              phx-click="stop"
-              phx-disable-with="Stopping…"
-            >
-              Stop
-            </.button>
             <.button
               :if={@failed_for_good?}
               id="start-new-research"
@@ -284,12 +275,6 @@ defmodule DirmoonWeb.RunLive do
   end
 
   @impl true
-  def handle_event("stop", _params, socket) do
-    socket.assigns.current_scope
-    |> Research.stop_run(socket.assigns.run.id)
-    |> after_run_action(socket, "The research is no longer running.")
-  end
-
   def handle_event("resume", _params, socket) do
     socket.assigns.current_scope
     |> Research.resume_run(socket.assigns.run.id)

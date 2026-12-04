@@ -1,9 +1,5 @@
 import Config
 
-# Payments are off for now: every new Account starts research without paying.
-# Remove this line to charge again.
-config :dirmoon, Dirmoon.Accounts, new_accounts_unpaid: true
-
 # The shared self-hosted Plausible instance; register the site there (README, Deploy).
 config :dirmoon, DirmoonWeb.AnalyticsController, plausible_host: "plausible.przetargowyprzeglad.pl"
 

@@ -21,7 +21,7 @@ defmodule Dirmoon.AccountsTest do
     assert %Account{} = Repo.get(Account, account_id)
   end
 
-  test "sign-up leaves the new Account without Unpaid Access when new Accounts are not set to be unpaid" do
+  test "sign-up leaves the new Account without Unpaid Access" do
     email = unique_user_email()
 
     :ok = Accounts.sign_up(%{"email" => email}, &"/users/log-in/#{&1}")

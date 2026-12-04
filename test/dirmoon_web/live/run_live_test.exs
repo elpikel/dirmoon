@@ -390,29 +390,26 @@ defmodule DirmoonWeb.RunLiveTest do
     refute render(view) =~ ~r/cost|\$/i
   end
 
-  test "clicking stop stops the run and offers to resume it", %{conn: conn} do
+  test "a running run offers neither to stop nor to resume it", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :done, 2 => :running}))
+
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
 
-    view |> element("#stop-run") |> render_click()
-
-    assert Repo.reload!(run).status == :stopped
-    assert has_element?(view, "#resume-run", "Resume")
     refute has_element?(view, "#stop-run")
+    refute has_element?(view, "#resume-run")
   end
 
   test "clicking resume on a stopped run runs it again from the Step it stopped at", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :done, 2 => :running}))
+    {:ok, %Run{}} = Research.stop_run(scope, run.id)
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
-    view |> element("#stop-run") |> render_click()
 
     view |> element("#resume-run") |> render_click()
 
     assert Repo.reload!(run).status == :running
     assert_enqueued(worker: ExpandPhrases, args: %{run_id: run.id})
-    assert has_element?(view, "#stop-run", "Stop")
     refute has_element?(view, "#resume-run")
   end
 
@@ -446,7 +443,6 @@ defmodule DirmoonWeb.RunLiveTest do
 
     assert has_element?(view, "#run-detail #run-done", "The research is done.")
 
-    refute has_element?(view, "#stop-run")
     refute has_element?(view, "#resume-run")
   end
 
@@ -498,7 +494,7 @@ defmodule DirmoonWeb.RunLiveTest do
     |> Repo.update!()
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
-    assert has_element?(view, "#stop-run")
+    refute has_element?(view, "#resume-run")
 
     assert :ok = perform_job(FailOrphanedWork, %{})
 
@@ -812,7 +808,7 @@ defmodule DirmoonWeb.RunLiveTest do
     render_hook(view, "resume", %{})
 
     assert_enqueued(worker: ExpandPhrases, args: %{run_id: run.id})
-    assert has_element?(view, "#stop-run")
+    refute has_element?(view, "#resume-run")
     refute has_element?(view, "#start-new-research")
   end
 
@@ -973,19 +969,7 @@ defmodule DirmoonWeb.RunLiveTest do
     assert has_element?(view, "#resume-run")
   end
 
-  test "clicking stop on a run that stopped meanwhile shows why and offers to resume", %{conn: conn} do
-    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :done, 2 => :running}))
-    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
-    set_status_quietly(run, :stopped)
-
-    view |> element("#stop-run") |> render_click()
-
-    assert has_element?(view, "#flash-error", "The research is no longer running.")
-    assert has_element?(view, "#resume-run")
-  end
-
-  test "clicking resume on a run that is running again meanwhile shows why and offers to stop", %{conn: conn} do
+  test "clicking resume on a run that is running again meanwhile shows why", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
 
     run =
@@ -997,17 +981,17 @@ defmodule DirmoonWeb.RunLiveTest do
     view |> element("#resume-run") |> render_click()
 
     assert has_element?(view, "#flash-error", "This research can't be resumed now.")
-    assert has_element?(view, "#stop-run")
+    refute has_element?(view, "#resume-run")
     refute_enqueued(worker: ExpandPhrases)
   end
 
-  test "clicking stop on a run deleted meanwhile goes back to the runs with a not-found error", %{conn: conn} do
+  test "clicking resume on a run deleted meanwhile goes back to the runs with a not-found error", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
-    run = insert(:run, account: scope.account, steps: build_run_steps(%{1 => :running}))
+    run = insert(:run, account: scope.account, status: :stopped, steps: build_run_steps(%{1 => :waiting}))
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}")
     Repo.delete!(run)
 
-    view |> element("#stop-run") |> render_click()
+    view |> element("#resume-run") |> render_click()
 
     assert {"/app/runs", %{"error" => "Research not found"}} = assert_redirect(view)
   end
