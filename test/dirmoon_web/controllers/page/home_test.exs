@@ -536,4 +536,11 @@ defmodule DirmoonWeb.Controllers.Page.HomeTest do
     assert document |> LazyHTML.query("meta[name=google-site-verification]") |> LazyHTML.attribute("content") ==
              ["x6qNOsfExRinEGMRXsyjsJK4PZuDyxY9mKsv-riOA_c"]
   end
+
+  test "the landing page carries the Bing Webmaster Tools verification tag", %{conn: conn} do
+    document = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+    assert document |> LazyHTML.query(~s(meta[name="msvalidate.01"])) |> LazyHTML.attribute("content") ==
+             ["BE0CFAD70F8C7A2712273F550B6B7166"]
+  end
 end
