@@ -169,7 +169,7 @@ defmodule Dirmoon.Phrases do
   @doc """
   The market totals of the run's kept Phrases: the `place` the run is
   judged on, `:city` (`run.city_location_code`) when at least one kept
-  Phrase of the run has a city Volume, otherwise `:country`
+  Phrase of the run is searched in the city (a city Volume above 0), otherwise `:country`
   (`run.location_code`), or `:world` for a whole-world run (its worldwide
   Metrics, `Run.market_location_code/1`), and `by_niche` the totals in that place per Niche
   the Phrases are in. A Niche's `demand` is its Demand
@@ -196,7 +196,7 @@ defmodule Dirmoon.Phrases do
 
   @doc """
   The place the run is judged on, by the same rule as `market_totals/1`:
-  `:city` when at least one kept Phrase of the run has a city Volume,
+  `:city` when at least one kept Phrase of the run has a city Volume above 0,
   otherwise `:country`, and `:world` for a whole-world run. One query
   asking whether such a Phrase exists; none for a run without a city
   location.
@@ -476,7 +476,7 @@ defmodule Dirmoon.Phrases do
       |> run_phrases_query()
       |> only_kept()
       |> join_location_metrics(city_location_code)
-      |> where([metrics: metrics], not is_nil(metrics.search_volume))
+      |> where([metrics: metrics], metrics.search_volume > 0)
 
     if Repo.exists?(city_searched), do: :city, else: :country
   end
@@ -489,7 +489,7 @@ defmodule Dirmoon.Phrases do
     end
   end
 
-  defp city_volume?(%{city: %{volume: volume}}) when is_integer(volume), do: true
+  defp city_volume?(%{city: %{volume: volume}}) when is_integer(volume) and volume > 0, do: true
   defp city_volume?(_kept_phrase), do: false
 
   defp overview(nil), do: %{kept: 0, most_typed: nil}

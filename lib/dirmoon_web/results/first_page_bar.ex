@@ -88,7 +88,7 @@ defmodule DirmoonWeb.Results.FirstPageBar do
       </span>
       <span id={"#{@id}-other"} class="inline-flex items-center gap-2">
         <span aria-hidden="true" class="size-3.5 flex-none rounded-[3px] bg-app-line-strong"></span>
-        {@other}
+        {@other}, such as Yelp or Reddit (hard to beat)
       </span>
     </div>
     """

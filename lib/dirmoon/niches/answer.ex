@@ -15,13 +15,14 @@ defmodule Dirmoon.Niches.Answer do
   rejected ones included and left out here) and the run's facts:
   `place`, its `skip_below` and `many_from` cut-offs, the number of kept
   Phrases in the Niches on offer (`phrases`) and the most typed of them
-  (`top_phrase`, with its Volume, CPC and currency), passed through with
-  the two cut-offs.
+  (`top_phrase`, with its Volume, CPC and currency) and for how many
+  checked Phrases Google shows a map of local businesses (`map`), passed
+  through with the two cut-offs.
   `demand` sums the Niches on offer, `niches` counts them, `checked` those
   whose first page was checked and `weak` those of them with a weak
   Competition Verdict.
 
-  Returns `%{band: :none | :some | :many | :no_niches, demand:, place:, skip_below:, many_from:, niches:, checked:, weak:, phrases:, top_phrase:}`.
+  Returns `%{band: :none | :some | :many | :no_niches, demand:, place:, skip_below:, many_from:, niches:, checked:, weak:, phrases:, top_phrase:, map:}`.
   """
   def build(summaries, %{place: place, skip_below: skip_below, many_from: many_from} = run_facts)
       when is_list(summaries) do
@@ -39,7 +40,8 @@ defmodule Dirmoon.Niches.Answer do
       checked: length(checked),
       weak: Enum.count(checked, &(&1.competition.verdict == :weak)),
       phrases: run_facts.phrases,
-      top_phrase: run_facts.top_phrase
+      top_phrase: run_facts.top_phrase,
+      map: run_facts.map
     }
   end
 

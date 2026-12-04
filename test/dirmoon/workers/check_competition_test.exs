@@ -239,6 +239,30 @@ defmodule Dirmoon.Workers.CheckCompetitionTest do
            ]
   end
 
+  test "a result from a big site is stored as a big portal whatever the model called it, and the prompt says what one is" do
+    run = insert(:run, steps: build_run_steps())
+    run_phrase = phrase_in_niche(run, insert(:niche, run: run), "fraza z dużym serwisem", 500)
+    test_process = self()
+
+    expect(Dirmoon.DataForSEOMock, :serp_top10, 1, fn _request ->
+      serp_answer(serp_rows(["www.yelp.com", "katalog-testowy.example.pl", "reddit.com"]))
+    end)
+
+    expect(Dirmoon.LLMMock, :structured, 1, fn request ->
+      send(test_process, {:prompt, request.prompt})
+      label_all(request, "directory")
+    end)
+
+    assert :ok = perform_job(CheckCompetition, %{run_id: run.id})
+
+    assert %SerpAssessment{labels: labels, verdict: :medium} =
+             Repo.get_by!(SerpAssessment, run_id: run.id, keyword_id: run_phrase.keyword_id)
+
+    assert Enum.map(labels, & &1["page_type"]) == ["portal", "directory", "portal"]
+    assert_received {:prompt, prompt}
+    assert prompt =~ "a national directory or review site such as Yelp or Tripadvisor"
+  end
+
   test "labels for positions outside the top 10, unknown page types and repeated positions are ignored" do
     run = insert(:run, steps: build_run_steps())
     run_phrase = phrase_in_niche(run, insert(:niche, run: run), "hotel dla psów", 100)

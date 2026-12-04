@@ -602,6 +602,18 @@ defmodule Dirmoon.PhrasesTest do
     assert Phrases.judged_place(run) == :country
   end
 
+  test "a city run whose kept Phrases are all counted at 0 in the city is judged on the country" do
+    run = insert(:run, city: "Testowo", city_location_code: 1_000_511)
+    niche = insert(:niche, run: run)
+    kept = kept_phrase(run, niche)
+    insert_metrics(kept, %{location_code: run.location_code, volume: 2_900, cpc: nil, trend: []})
+    insert_metrics(kept, %{location_code: run.city_location_code, volume: 0, cpc: nil, trend: []})
+
+    assert Phrases.judged_place(run) == :country
+    assert %{place: :country, by_niche: by_niche} = Phrases.market_totals(run)
+    assert %{demand: 2_900} = by_niche[niche.id]
+  end
+
   test "a run without a city is judged on the country" do
     run = insert(:run)
     phrase_in_niche(run, insert(:niche, run: run), %{volume: 50, cpc: nil})

@@ -32,6 +32,22 @@ config :dirmoon, Dirmoon.Billing.Stripe.HTTP,
   automatic_tax: false,
   req_options: []
 
+# Recommendation cut-offs (and the click price bands of `Dirmoon.Niches.ClickValue`, in USD): monthly searches below `skip_below` make a Niche Skip; `many_from` is where the
+# Answer says people search for the idea. The `city_` ones apply to a run judged on its city; a whole-world
+# run is judged with the country ones (there are no separate worldwide cut-offs).
+# Sites so big that a business's own page rarely gets ahead of them on
+# Google, whatever kind of page they show: national directories and review
+# sites, marketplaces, social networks, the largest forums and reference
+# sites. Step 5 counts a first-page result from one of them as a big portal,
+# never as a directory, forum or blog that is easy to beat. A name ending in
+# ".*" is that site under any country ending (amazon.com, amazon.co.uk).
+config :dirmoon, Dirmoon.Competition, big_sites: ~w(
+    yelp.* tripadvisor.* trustpilot.com yellowpages.com bbb.org angi.com thumbtack.com homeadvisor.com
+    houzz.* nextdoor.com foursquare.com groupon.* booking.com expedia.* airbnb.* zillow.com indeed.*
+    glassdoor.* amazon.* ebay.* etsy.com walmart.com target.com aliexpress.com allegro.pl olx.* craigslist.org
+    reddit.com quora.com facebook.com instagram.com youtube.com tiktok.com pinterest.* linkedin.com x.com
+    twitter.com wikipedia.org google.* apple.com medium.com
+  )
 config :dirmoon, Dirmoon.DataForSEO.HTTP, base_url: "https://api.dataforseo.com", req_options: []
 
 # Configure the mailer
@@ -60,9 +76,6 @@ config :dirmoon, Dirmoon.Mailer, adapter: Swoosh.Adapters.Local
 # page: its first pages are read as seen from this country (an ISO code from the stored country list).
 config :dirmoon, Dirmoon.Markets, first_page_country_for_world: "US"
 
-# Recommendation cut-offs (and the click price bands of `Dirmoon.Niches.ClickValue`, in USD): monthly searches below `skip_below` make a Niche Skip; `many_from` is where the
-# Answer says people search for the idea. The `city_` ones apply to a run judged on its city; a whole-world
-# run is judged with the country ones (there are no separate worldwide cut-offs).
 config :dirmoon, Dirmoon.Niches,
   skip_below: 100,
   city_skip_below: 10,

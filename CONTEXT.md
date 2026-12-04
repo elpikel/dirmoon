@@ -87,7 +87,7 @@ A Phrase dropped from a Research Run, kept with its reason: by the Volumes step,
 Google's top 10 results for a Phrase in a location on a given date: position, address and title of each. Shared across Accounts and reused for 30 days.
 
 **Page Type**:
-The label a Research Run gives a top-10 result: direct competitor, directory, forum, portal or blog. Blogs, forums and directories are the weak types; many of them on the first page make a Niche attractive.
+The label a Research Run gives a top-10 result: direct competitor, directory, forum, portal or blog. Blogs, forums and directories are the weak types; many of them on the first page make a Niche attractive. A result from a big site (a configured list: national directories and review sites, marketplaces, social networks, the largest forums) is always a portal, which is hard to get ahead of.
 
 **SERP Assessment**:
 One Research Run's judgement of a SERP Snapshot: the Page Type of each result and the Competition Verdict. It depends on the business, so it is never shared. A Phrase picked for the check whose first page the keyword API couldn't fetch gets none: it becomes a Rejected Phrase.
@@ -140,7 +140,7 @@ _Avoid_: Cluster (outside the table name), topic, group, segment
 A Niche still on offer (proposed or chosen, not rejected) whose Recommendation is Go or Harder.
 
 **Demand**:
-How many times a month people type a Niche's kept Phrases in the place the run is judged on, a missing Volume counting as none. The place is decided once per run: the city when the run names one and at least one of its kept Phrases has a city Volume, otherwise the country; on a city run a Niche with no city Volume then has a Demand of 0. A run with no country is judged on the whole world, on its worldwide Volumes. Phrases with the same Volume, CPC and Trend are counted once, because the keyword API reports one figure for near-identical searches; since Step 4 leaves Google's close variants of one search out, such a pair is now rare, and the rule stays for unrelated searches that happen to share figures.
+How many times a month people type a Niche's kept Phrases in the place the run is judged on, a missing Volume counting as none. The place is decided once per run: the city when the run names one and at least one of its kept Phrases is searched there (a city Volume above 0), otherwise the country, and the Answer then says Google has no figures for the city; on a city run a Niche with no city Volume then has a Demand of 0. A run with no country is judged on the whole world, on its worldwide Volumes. Phrases with the same Volume, CPC and Trend are counted once, because the keyword API reports one figure for near-identical searches; since Step 4 leaves Google's close variants of one search out, such a pair is now rare, and the rule stays for unrelated searches that happen to share figures.
 _Avoid_: Popularity
 
 **Recommendation**:

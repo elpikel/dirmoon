@@ -40,7 +40,8 @@ defmodule DirmoonWeb.Results.AnswerView do
   @doc """
   The Answer: the headline as the screen's h1, its good-news clause ("Yes,
   people search for this") over the lime underline, then the whole-world note and
-  the no-topic line when they apply, and the three facts as tiles.
+  the no-topic line when they apply, the three facts as tiles and, under
+  them, what the Answer can't say (`DirmoonWeb.ResultsAnswer.notes/2`).
   """
   def answer(assigns) do
     assigns =
@@ -48,7 +49,8 @@ defmodule DirmoonWeb.Results.AnswerView do
         facts: ResultsAnswer.facts(assigns.answer, assigns.run),
         headline: ResultsAnswer.headline_parts(assigns.answer),
         world_note: RunDisplay.whole_world_note(assigns.run),
-        no_niches_note: ResultsAnswer.no_niches_note(assigns.answer)
+        no_niches_note: ResultsAnswer.no_niches_note(assigns.answer),
+        notes: ResultsAnswer.notes(assigns.answer, assigns.run)
       )
 
     ~H"""
@@ -94,6 +96,29 @@ defmodule DirmoonWeb.Results.AnswerView do
           <span data-part="note" class="text-[13px] leading-normal text-on-app-2">{fact.note}</span>
         </div>
       </div>
+      <ul
+        :if={@notes != []}
+        id="answer-notes"
+        class="m-0 flex max-w-[820px] list-none flex-col gap-3 border-t border-app-line p-0 pt-5"
+      >
+        <li
+          :for={note <- @notes}
+          id={"answer-note-#{note.id}"}
+          class="flex items-start gap-2.5 text-[15px] leading-normal break-words text-on-app-2"
+        >
+          <.icon name="hero-information-circle" class="mt-0.5 size-5 flex-none text-on-app-muted" />
+          <span class="min-w-0">
+            {note.text}
+            <.link
+              :if={note[:link]}
+              href={note.link.path}
+              class="font-medium whitespace-nowrap text-on-app underline underline-offset-2"
+            >
+              {note.link.label}
+            </.link>
+          </span>
+        </li>
+      </ul>
     </section>
     """
   end

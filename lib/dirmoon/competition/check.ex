@@ -11,7 +11,9 @@ defmodule Dirmoon.Competition.Check do
       snapshot;
     * the LLM labels each result with a Page Type for this business, through
       the run's ledger; the answer is checked inside the ledger call, so only
-      an answer labelling every result is recorded;
+      an answer labelling every result is recorded; a result from a big
+      site (`Competition.big_site?/1`) is recorded as a portal whatever the
+      model called it;
     * the labels and the verdict are stored for the run, subscribers get
       the checked Phrase (`Research.broadcast_progress/2`) and the Step
       reports how many of the picked Phrases it has been through
@@ -51,6 +53,7 @@ defmodule Dirmoon.Competition.Check do
   @unreadable_first_page_reason "I couldn't read the first 10 results Google shows for this search"
   @unlabelled_results_error "The model did not label every result"
   @page_type_names Enum.map(SerpAssessment.page_types(), &Atom.to_string/1)
+  @portal "portal"
 
   @system """
   You are an SEO specialist. You get Google's first page of results for one phrase. \
@@ -271,9 +274,17 @@ defmodule Dirmoon.Competition.Check do
       |> Enum.filter(&(is_map(&1) and MapSet.member?(positions, &1["position"]) and &1["page_type"] in @page_type_names))
       |> Enum.uniq_by(& &1["position"])
       |> Enum.sort_by(& &1["position"])
-      |> Enum.map(&%{"position" => &1["position"], "page_type" => &1["page_type"]})
+      |> Enum.map(&%{"position" => &1["position"], "page_type" => page_type(&1, results)})
 
     if length(labels) == MapSet.size(positions), do: {:ok, labels}, else: {:error, @unlabelled_results_error}
+  end
+
+  # A result from a big site is a big portal whatever the model called it:
+  # a business's page rarely gets ahead of Yelp or Reddit, so they must not
+  # count as a directory or forum that is easy to beat.
+  defp page_type(%{"position" => position, "page_type" => page_type}, results) do
+    result = Enum.find(results, &(&1["position"] == position))
+    if Competition.big_site?(result["domain"]), do: @portal, else: page_type
   end
 
   defp label_request(run, %{phrase: phrase, results: results}) do
@@ -297,8 +308,11 @@ defmodule Dirmoon.Competition.Check do
         "Phrase (in #{run.language_name}): #{phrase}",
         "Give each result one page type: " <>
           "direct_competitor (a business offering the same as the business described), " <>
-          "directory (a business directory or comparison site), " <>
-          "forum (a forum or question-and-answer site), portal (a big portal, classifieds or news site), " <>
+          "directory (a small or local business directory or comparison site), " <>
+          "forum (a small forum or question-and-answer site), " <>
+          "portal (a big, well-known site a small business can't get ahead of: a national directory or review " <>
+          "site such as Yelp or Tripadvisor, a marketplace such as Amazon, a social network, a big forum such " <>
+          "as Reddit or Quora, classifieds or a news site), " <>
           "blog (an article or guide). Label every result, pointing to it by its position.",
         "Results (position. domain: title (address)):\n" <> Enum.map_join(results, "\n", &serp_result_line/1)
       ],

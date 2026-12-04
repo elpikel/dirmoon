@@ -36,6 +36,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   alias DirmoonWeb.Results.FirstPageBar
   alias DirmoonWeb.Results.SitePage
   alias DirmoonWeb.Results.TrendLine
+  alias DirmoonWeb.ResultsAnswer
   alias DirmoonWeb.RunDisplay
 
   @phrases_preview 10
@@ -53,6 +54,7 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   ]
   @phrase_forms %{one: "search", other: "searches"}
   @no_holders_text Dirmoon.Competition.holders([])
+  @review_forms %{one: "review", other: "reviews"}
   @result_forms %{one: "result", other: "results"}
   @quick_win_forms %{one: "quick win", other: "quick wins"}
   @page_forms %{one: "page", other: "pages"}
@@ -412,11 +414,23 @@ defmodule DirmoonWeb.Results.NicheEvidence do
   attr :rows, :map, required: true
 
   defp first_pages(assigns) do
-    assigns = assign(assigns, competitors: competitors_sentence(assigns.first_pages))
+    assigns =
+      assign(assigns,
+        competitors: competitors_sentence(assigns.first_pages),
+        map_note: map_note(assigns.first_pages)
+      )
 
     ~H"""
     <p id="niche-competitors" class="m-0 text-[15px] leading-normal break-words text-on-app-2">
       {@competitors}
+    </p>
+    <p
+      :if={@map_note}
+      id="niche-map-note"
+      class="m-0 flex items-start gap-2 text-[15px] leading-normal break-words text-on-app-2"
+    >
+      <.icon name="hero-map-pin" class="mt-0.5 size-5 flex-none text-on-app-muted" />
+      <span>{@map_note}</span>
     </p>
     <p
       :if={RunDisplay.whole_world_note(@run)}
@@ -461,6 +475,28 @@ defmodule DirmoonWeb.Results.NicheEvidence do
         >
           Google showed no results for this search.
         </p>
+        <div
+          :if={first_page.map != []}
+          data-part="first-page-map"
+          class="flex flex-col gap-1.5 border-t border-app-line-strong px-4 py-3 text-sm"
+        >
+          <span class="flex items-center gap-1.5 text-xs text-on-app-muted">
+            <.icon name="hero-map-pin-mini" class="size-4 flex-none" />
+            On Google's map for this search
+          </span>
+          <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            <li
+              :for={business <- first_page.map}
+              data-part="map-business"
+              class="flex flex-wrap items-baseline gap-x-2 break-words"
+            >
+              <span class="font-medium">{business.name}</span>
+              <span :if={map_rating(business)} class="font-mono text-[11px] text-on-app-muted">
+                {map_rating(business)}
+              </span>
+            </li>
+          </ul>
+        </div>
         <ol class="m-0 flex list-none flex-col p-0">
           <li
             :for={result <- first_page.results}
@@ -699,6 +735,24 @@ defmodule DirmoonWeb.Results.NicheEvidence do
     {named, more} = Enum.split(names, @competitors_named)
     "The businesses like yours on it: #{Enum.join(named, ", ")} and #{length(more)} more."
   end
+
+  # Google's map of local businesses sits apart from the ten results, and a
+  # web page alone doesn't get a business onto it.
+  defp map_note(first_pages) do
+    case Enum.count(first_pages, &(&1.map != [])) do
+      0 ->
+        nil
+
+      with_map ->
+        "#{ResultsAnswer.map_scope(length(first_pages), with_map)}, Google also shows a map of local businesses. To be on it you need a free Google Business Profile, " <>
+          "and reviews on it; a web page alone isn't enough."
+    end
+  end
+
+  defp map_rating(%{rating: rating, reviews: reviews}) when is_number(rating) and is_integer(reviews),
+    do: "rated #{rating} · #{Format.integer(reviews)} #{Format.plural(reviews, @review_forms)}"
+
+  defp map_rating(_no_rating), do: nil
 
   defp result_count(results), do: "#{length(results)} #{Format.plural(length(results), @result_forms)}"
 

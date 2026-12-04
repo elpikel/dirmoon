@@ -129,7 +129,7 @@ defmodule DirmoonWeb.NicheAdvice do
 
   defp demand_clause(%{demand: 0, place: place}, run),
     do:
-      "Almost nobody #{RunDisplay.place_phrase(place, run)} searches for this: Google can't measure even one search a month"
+      "Google's figures show no searches for this #{RunDisplay.place_phrase(place, run)}: fewer than it can measure in a month"
 
   defp demand_clause(%{demand: demand, place: place}, run),
     do: "People #{RunDisplay.place_phrase(place, run)} search for this about #{times(demand)} a month"
@@ -180,7 +180,7 @@ defmodule DirmoonWeb.NicheAdvice do
 
   defp calendar_month(%{year: year, month: month}), do: year |> Date.new!(month, 1) |> Calendar.strftime("%B")
 
-  defp demand(0), do: "Almost nobody types these into Google: Google can't measure even one search a month."
+  defp demand(0), do: "Google's figures show nobody typing these: fewer searches than it can measure in a month."
 
   defp demand(demand), do: "People type these searches into Google about #{times(demand)} a month."
 

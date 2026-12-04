@@ -7,7 +7,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
   alias DirmoonWeb.ResultsAnswer
 
   test "a run whose Demand is below the skip cut-off is answered with almost nobody searches" do
-    assert ResultsAnswer.headline(answer(%{band: :none})) == "Almost nobody searches for this."
+    assert ResultsAnswer.headline(answer(%{band: :none})) == "Google shows almost no searches for this."
   end
 
   test "a run whose Demand is between the cut-offs is answered with yes, but not many" do
@@ -26,7 +26,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
 
     assert ResultsAnswer.headline_parts(answer(%{band: :none})) == %{
              good_news: nil,
-             rest: "Almost nobody searches for this."
+             rest: "Google shows almost no searches for this."
            }
 
     assert ResultsAnswer.headline_parts(answer(%{band: :no_niches})) == %{
@@ -42,6 +42,51 @@ defmodule DirmoonWeb.ResultsAnswerTest do
   test "a run without a Niche on offer gets the line pointing to the other views" do
     assert ResultsAnswer.no_niches_note(answer(%{band: :no_niches, niches: 0})) ==
              "Nothing is left to choose from. Every search I found, and why I left some out, is in the other views."
+  end
+
+  test "an answer with searches says what they can't tell, with the guide to testing an idea" do
+    for band <- [:some, :many] do
+      assert [%{id: :limits, text: text, link: link}] = ResultsAnswer.notes(answer(%{band: band}), country_run())
+      assert text =~ "What this can't tell you"
+      assert text =~ "recommendations, social media or marketplaces"
+      assert link == %{label: "How to test a business idea", path: "/guides/how-to-test-a-business-idea"}
+      assert DirmoonWeb.GuideHTML.guide(Path.basename(link.path))
+    end
+  end
+
+  test "an answer with almost no searches says that doesn't prove the idea bad and names other ways to test it" do
+    assert [%{id: :other_ways, text: text, link: %{path: "/guides/how-to-test-a-business-idea"}}] =
+             ResultsAnswer.notes(answer(%{band: :none, demand: 0}), country_run())
+
+    assert text =~ "Few searches don't prove the idea is bad."
+    assert text =~ "social media"
+    assert text =~ "marketplace"
+    assert text =~ "talk to people who have the problem"
+  end
+
+  test "a city run judged on its country says Google has no figures for the city, a run judged on its city doesn't" do
+    assert [%{id: :city_without_figures, text: text}, %{id: :limits}] =
+             ResultsAnswer.notes(answer(%{place: :country}), run())
+
+    assert text ==
+             "Google has no figures for Płock, so these are the searches in Poland. Only some of them come from Płock."
+
+    assert [%{id: :limits}] = ResultsAnswer.notes(answer(%{place: :city}), run())
+  end
+
+  test "an answer whose checked searches show Google's map says for how many and what being on it takes" do
+    assert [%{id: :map, text: text}, %{id: :limits}] =
+             ResultsAnswer.notes(answer(%{map: %{checked: 5, with_map: 3}}), country_run())
+
+    assert text =~ "For 3 of the 5 searches I checked, Google also shows a map of local businesses."
+    assert text =~ "Google Business Profile"
+    assert ResultsAnswer.map_scope(4, 4) == "For every search I checked"
+    assert ResultsAnswer.map_scope(1, 1) == "For the search I checked"
+    assert ResultsAnswer.map_scope(2, 1) == "For 1 of the 2 searches I checked"
+  end
+
+  test "an answer with no Niche on offer adds nothing" do
+    assert ResultsAnswer.notes(answer(%{band: :no_niches, map: %{checked: 2, with_map: 2}}), run()) == []
   end
 
   test "a run with a Niche on offer gets no line about the other views" do
@@ -86,7 +131,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
                value: "Yes, for 2 of the 3",
                note:
                  "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
-                   "which a business's page usually beats."
+                   "which a business's page usually beats. A new site still needs months to get there."
              }
            ]
   end
@@ -98,7 +143,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
 
     assert first_page.note ==
              "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
-               "which a business's page usually beats."
+               "which a business's page usually beats. A new site still needs months to get there."
   end
 
   test "the first-page fact's note names the rule it counts when no checked topic's first page is weak" do
@@ -108,7 +153,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
 
     assert first_page.note ==
              "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
-               "which a business's page usually beats."
+               "which a business's page usually beats. A new site still needs months to get there."
   end
 
   test "the facts take the singular for one search, one topic and one time a month" do
@@ -130,7 +175,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
 
     assert first_page.note ==
              "I count it as easy when Google's first page for it is mostly guides, blogs, forums and business directories, " <>
-               "which a business's page usually beats."
+               "which a business's page usually beats. A new site still needs months to get there."
   end
 
   test "the ad click price is in the top search's own currency" do
@@ -197,8 +242,9 @@ defmodule DirmoonWeb.ResultsAnswerTest do
     assert demand == %{
              id: :demand,
              question: "Does anyone search for it?",
-             value: "Almost nobody: too few to measure",
-             note: "in the United States · Google can't measure even one search a month about your idea."
+             value: "Almost none: too few for Google to measure",
+             note:
+               "in the United States · Google's figures show no searches a month about your idea. They are rounded, so a few may still happen."
            }
   end
 
@@ -219,7 +265,7 @@ defmodule DirmoonWeb.ResultsAnswerTest do
   end
 
   test "the demand fact answers in the headline's words: many, not many or almost nobody" do
-    for {band, answer_words} <- [many: "Yes: ", some: "Yes, but not many: ", none: "Almost nobody: "] do
+    for {band, answer_words} <- [many: "Yes: ", some: "Yes, but not many: ", none: "Very few: "] do
       [demand, _value, _first_page] = ResultsAnswer.facts(answer(%{band: band, demand: 437}), run())
 
       assert demand.value == "#{answer_words}437 times a month"
@@ -234,6 +280,8 @@ defmodule DirmoonWeb.ResultsAnswerTest do
 
   defp run, do: %Run{city: "Płock", country_name: "Poland"}
 
+  defp country_run, do: %Run{country_name: "Poland"}
+
   defp answer(attrs) do
     Map.merge(
       %{
@@ -244,7 +292,8 @@ defmodule DirmoonWeb.ResultsAnswerTest do
         phrases: 12,
         checked: 2,
         weak: 1,
-        top_phrase: %{phrase: "fraza testowa", volume: 200, cpc: Decimal.new("0.5"), currency: "USD"}
+        top_phrase: %{phrase: "fraza testowa", volume: 200, cpc: Decimal.new("0.5"), currency: "USD"},
+        map: %{checked: 0, with_map: 0}
       },
       attrs
     )

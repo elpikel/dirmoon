@@ -22,6 +22,7 @@ defmodule Dirmoon.Competition do
   @checked_forms %{one: "search checked", other: "searches checked"}
   @rejected_forms %{one: "search left out", other: "searches left out"}
   @no_holders "no results"
+  @map_item_type "local_pack"
   @direct_competitor Atom.to_string(SerpAssessment.direct_competitor())
   @weak_page_types Enum.map(SerpAssessment.weak_page_types(), &Atom.to_string/1)
   @names_by_page_type Map.new(SerpAssessment.page_type_names(), fn {page_type, name} ->
@@ -114,6 +115,39 @@ defmodule Dirmoon.Competition do
   end
 
   @doc """
+  Whether `domain` is one of the big sites a business's own page rarely
+  gets ahead of (`config :dirmoon, Dirmoon.Competition`, `big_sites`), with
+  or without `www.` or any other subdomain. A configured name ending in
+  `.*` is that site under any country ending: `amazon.*` is `amazon.com`
+  and `www.amazon.co.uk`.
+  """
+  def big_site?(domain) when is_binary(domain) do
+    labels = domain |> String.downcase() |> String.trim() |> String.split(".")
+    Enum.any?(big_sites(), &site_matches?(labels, String.split(&1, ".")))
+  end
+
+  def big_site?(_no_domain), do: false
+
+  defp site_matches?(labels, site_labels) do
+    case Enum.split(site_labels, -1) do
+      {name, ["*"]} -> any_ending?(labels, name)
+      {_name, _ending} -> List.starts_with?(Enum.reverse(labels), Enum.reverse(site_labels))
+    end
+  end
+
+  # The name, then one or two short labels: "com", "de", "co.uk", "com.au".
+  defp any_ending?(labels, name) do
+    Enum.any?(1..2, fn ending_size ->
+      {before_ending, ending} = Enum.split(labels, -ending_size)
+
+      length(ending) == ending_size and Enum.all?(ending, &(String.length(&1) <= 3)) and
+        List.starts_with?(Enum.reverse(before_ending), Enum.reverse(name))
+    end)
+  end
+
+  defp big_sites, do: :dirmoon |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(:big_sites)
+
+  @doc """
   How many results of a labelled top 10 are direct competitors.
   """
   def direct_competitor_count(labels) when is_list(labels) do
@@ -178,6 +212,53 @@ defmodule Dirmoon.Competition do
         page_type_name: name
       }
     end)
+  end
+
+  @doc """
+  The businesses on the map Google shows for a search (its "local pack"),
+  read from a SERP Snapshot's stored answer in the order Google lists them;
+  paid places are left out. Empty when Google shows no map. Nothing is
+  bought: the map came with the first page.
+
+  Returns `[%{name: String.t(), rating: number | nil, reviews: integer | nil}]`.
+  """
+  def map_businesses(%SerpSnapshot{raw: %{"tasks" => [%{"result" => [%{"items" => items} | _rest]} | _tasks]}})
+      when is_list(items) do
+    for %{"type" => @map_item_type, "title" => name} = item when is_binary(name) <- items,
+        item["is_paid"] != true,
+        do: %{name: name, rating: rating(item["rating"]), reviews: reviews(item["rating"])}
+  end
+
+  def map_businesses(%SerpSnapshot{}), do: []
+
+  defp rating(%{"value" => value}) when is_number(value), do: value
+  defp rating(_no_rating), do: nil
+
+  defp reviews(%{"votes_count" => count}) when is_integer(count), do: count
+  defp reviews(_no_rating), do: nil
+
+  @doc """
+  For how many of the run's checked Phrases Google shows a map of local
+  businesses. One query, reading no whole answer.
+
+  Returns `%{checked: integer, with_map: integer}`.
+  """
+  def map_counts_for_run(%Run{id: run_id}) do
+    SerpAssessment
+    |> from(as: :serp_assessment)
+    |> join(:inner, [serp_assessment: serp_assessment], serp_snapshot in assoc(serp_assessment, :serp_snapshot),
+      as: :serp_snapshot
+    )
+    |> where([serp_assessment: serp_assessment], serp_assessment.run_id == ^run_id)
+    |> select([serp_assessment: serp_assessment, serp_snapshot: serp_snapshot], %{
+      checked: count(serp_assessment.id),
+      with_map:
+        fragment(
+          "count(*) FILTER (WHERE jsonb_path_exists(?, '$.tasks[0].result[0].items[*] \\? (@.type == \"local_pack\")'))",
+          serp_snapshot.raw
+        )
+    })
+    |> Repo.one()
   end
 
   @doc """

@@ -5,6 +5,79 @@ defmodule Dirmoon.CompetitionTest do
   alias Dirmoon.Competition.SerpAssessment
   alias Dirmoon.Competition.SerpSnapshot
 
+  test "a big site is one from the configured list, under www or any other subdomain" do
+    assert Competition.big_site?("yelp.com")
+    assert Competition.big_site?("WWW.Yelp.com")
+    assert Competition.big_site?("m.reddit.com")
+    assert Competition.big_site?("x.com")
+    refute Competition.big_site?("box.com")
+    refute Competition.big_site?("notyelp.com")
+    refute Competition.big_site?("yelp.com.katalog-testowy.example")
+    refute Competition.big_site?(nil)
+  end
+
+  test "a big site listed with any ending is that name under a country ending of one or two short parts" do
+    assert Competition.big_site?("amazon.com")
+    assert Competition.big_site?("www.amazon.co.uk")
+    assert Competition.big_site?("amazon.de")
+    refute Competition.big_site?("amazon.example.com.pl")
+    refute Competition.big_site?("amazon.katalog")
+    refute Competition.big_site?("amazon")
+    refute Competition.big_site?("shop-amazon.de")
+  end
+
+  test "every configured big site is recognised as written" do
+    for site <- :dirmoon |> Application.fetch_env!(Competition) |> Keyword.fetch!(:big_sites) do
+      assert {site, Competition.big_site?(String.replace_suffix(site, ".*", ".com"))} == {site, true}
+    end
+  end
+
+  test "the businesses on Google's map are read from the stored answer in Google's order, paid places left out" do
+    snapshot = %SerpSnapshot{
+      raw:
+        raw_with_items([
+          organic_item(),
+          map_item("Serwis Testowy A", 4.4, 730),
+          paid_map_item(),
+          map_item("Serwis Testowy B", nil, nil),
+          %{"type" => "local_pack", "title" => nil}
+        ])
+    }
+
+    assert Competition.map_businesses(snapshot) == [
+             %{name: "Serwis Testowy A", rating: 4.4, reviews: 730},
+             %{name: "Serwis Testowy B", rating: nil, reviews: nil}
+           ]
+  end
+
+  test "a stored answer without a map, or without items at all, has no businesses on a map" do
+    assert Competition.map_businesses(%SerpSnapshot{raw: raw_with_items([organic_item()])}) == []
+    assert Competition.map_businesses(%SerpSnapshot{raw: %{}}) == []
+    assert Competition.map_businesses(%SerpSnapshot{raw: %{"tasks" => [%{"result" => [%{"items" => nil}]}]}}) == []
+  end
+
+  test "a run's map counts say for how many of its checked Phrases Google shows a map" do
+    run = insert(:run)
+    other_run = insert(:run)
+
+    for items <- [
+          [map_item("Serwis Testowy A", 4.4, 730)],
+          [organic_item()],
+          [organic_item(), map_item("Serwis Testowy B", 5, 2)]
+        ] do
+      phrase = insert(:phrase)
+      snapshot = insert(:serp_snapshot, phrase: phrase, raw: raw_with_items(items))
+      insert(:serp_assessment, run: run, phrase: phrase, serp_snapshot: snapshot)
+    end
+
+    other_phrase = insert(:phrase)
+    insert(:serp_assessment, run: other_run, phrase: other_phrase)
+
+    assert Competition.map_counts_for_run(run) == %{checked: 3, with_map: 2}
+    assert Competition.map_counts_for_run(other_run) == %{checked: 1, with_map: 0}
+    assert Competition.map_counts_for_run(insert(:run)) == %{checked: 0, with_map: 0}
+  end
+
   test "competition is weak when blogs, forums and directories hold most of the top 10" do
     labels = labels(blog: 3, forum: 2, directory: 1, direct_competitor: 4)
 
@@ -176,4 +249,19 @@ defmodule Dirmoon.CompetitionTest do
     |> Enum.with_index(1)
     |> Enum.map(fn {page_type, position} -> %{"position" => position, "page_type" => page_type} end)
   end
+
+  defp raw_with_items(items), do: %{"tasks" => [%{"result" => [%{"items" => items}]}]}
+
+  defp organic_item, do: %{"type" => "organic", "title" => "Wynik testowy", "rank_group" => 1}
+
+  defp map_item(name, rating, reviews) do
+    %{
+      "type" => "local_pack",
+      "title" => name,
+      "is_paid" => false,
+      "rating" => rating && %{"value" => rating, "votes_count" => reviews}
+    }
+  end
+
+  defp paid_map_item, do: %{"type" => "local_pack", "title" => "Serwis Testowy Płatny", "is_paid" => true}
 end

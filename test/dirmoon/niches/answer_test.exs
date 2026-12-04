@@ -68,8 +68,13 @@ defmodule Dirmoon.Niches.AnswerTest do
   test "the Answer carries the place, the kept Phrase count and the most typed Phrase it is given" do
     top_phrase = %{phrase: "fraza testowa odpowiedzi", volume: skip_below(), cpc: Decimal.new("0.70"), currency: "PLN"}
 
-    assert %{place: :country, phrases: 7, top_phrase: ^top_phrase} =
-             Answer.build([summary(%{demand: skip_below()})], run_facts(%{phrases: 7, top_phrase: top_phrase}))
+    map = %{checked: 5, with_map: 3}
+
+    assert %{place: :country, phrases: 7, top_phrase: ^top_phrase, map: ^map} =
+             Answer.build(
+               [summary(%{demand: skip_below()})],
+               run_facts(%{phrases: 7, top_phrase: top_phrase, map: map})
+             )
   end
 
   test "a run whose every Niche was rejected has no Niche to choose" do
@@ -94,7 +99,14 @@ defmodule Dirmoon.Niches.AnswerTest do
 
   defp run_facts(overrides \\ %{}) do
     Map.merge(
-      %{place: :country, skip_below: skip_below(), many_from: many_from(), phrases: 0, top_phrase: nil},
+      %{
+        place: :country,
+        skip_below: skip_below(),
+        many_from: many_from(),
+        phrases: 0,
+        top_phrase: nil,
+        map: %{checked: 0, with_map: 0}
+      },
       overrides
     )
   end

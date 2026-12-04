@@ -139,7 +139,9 @@ defmodule Dirmoon.Niches do
   from the kept Phrases of the Niches on offer their number and the most
   typed one with its CPC and currency (`Dirmoon.Phrases.kept_overview/2`).
 
-  Returns `%{band: :none | :some | :many | :no_niches, demand: integer, place: :city | :country | :world, skip_below: integer, many_from: integer, niches: integer, checked: integer, weak: integer, phrases: integer, top_phrase: %{phrase:, volume:, cpc:, currency:} | nil}`.
+  Returns `%{band: :none | :some | :many | :no_niches, demand: integer, place: :city | :country | :world, skip_below: integer, many_from: integer, niches: integer, checked: integer, weak: integer, phrases: integer, top_phrase: %{phrase:, volume:, cpc:, currency:} | nil, map: %{checked: integer, with_map: integer}}`
+  (`map`: for how many of the run's checked Phrases Google shows a map of
+  local businesses, `Dirmoon.Competition.map_counts_for_run/1`).
   """
   def answer(%Run{} = run, summaries) when is_list(summaries) do
     place = judged_place(run, summaries)
@@ -147,7 +149,13 @@ defmodule Dirmoon.Niches do
 
     %{kept: kept, most_typed: most_typed} = Phrases.kept_overview(run, %{place: place, niche_ids: on_offer_ids})
 
-    run_facts = Map.merge(cut_offs(place), %{place: place, phrases: kept, top_phrase: most_typed})
+    run_facts =
+      Map.merge(cut_offs(place), %{
+        place: place,
+        phrases: kept,
+        top_phrase: most_typed,
+        map: Competition.map_counts_for_run(run)
+      })
 
     Answer.build(summaries, run_facts)
   end
@@ -167,7 +175,7 @@ defmodule Dirmoon.Niches do
   already knows it (a summary's `place`); otherwise it is asked
   (`Dirmoon.Phrases.judged_place/1`).
 
-  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map]}], best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil, trend: [%{year:, month:, volume:}], checked_share: integer | nil}`:
+  Returns `%{phrases: [%{id:, phrase:, volume:, city_volume:, cpc:, currency:, holders:, current_position:, quick_win?:}], first_pages: [%{id:, phrase:, results: [map], map: [%{name:, rating:, reviews:}]}], best_position: Decimal | nil, quick_win_count: integer, page: %Page{} | nil, trend: [%{year:, month:, volume:}], checked_share: integer | nil}`:
   each Phrase says whether its first page was checked (`checked?:`), and
   `checked_share` is the percent of the Niche's Demand (counted as
   `Dirmoon.Phrases.Demand.total/1` counts it) its checked Phrases make, nil
@@ -406,7 +414,12 @@ defmodule Dirmoon.Niches do
 
   defp first_pages(run_phrases, assessments) do
     for run_phrase <- run_phrases, assessment = Map.get(assessments, run_phrase.keyword_id) do
-      %{id: run_phrase.id, phrase: run_phrase.phrase.phrase, results: Competition.first_page(assessment)}
+      %{
+        id: run_phrase.id,
+        phrase: run_phrase.phrase.phrase,
+        results: Competition.first_page(assessment),
+        map: Competition.map_businesses(assessment.serp_snapshot)
+      }
     end
   end
 

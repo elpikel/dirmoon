@@ -7,15 +7,14 @@ defmodule DirmoonWeb.ResultsLiveTest do
   alias Dirmoon.Accounts.Membership
   alias Dirmoon.Billing
   alias Dirmoon.Format
+  # The answer view
   alias Dirmoon.Niches.Niche
   alias Dirmoon.Pages.Page
   alias Dirmoon.Phrases.Rejection
+  alias Dirmoon.Phrases.RunPhrase
   alias Dirmoon.PriceChecks
   alias Dirmoon.PriceChecks.CompetitorOffer
   alias Dirmoon.PriceChecks.PriceCheck
-
-  # The answer view
-
   alias Dirmoon.Repo
   alias Dirmoon.Research
   alias Dirmoon.Research.Run
@@ -433,12 +432,12 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost nobody: too few to measure")
+    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost none: too few for Google to measure")
 
     assert has_element?(
              view,
              "#answer-fact-demand [data-part=note]",
-             "worldwide · Google can't measure even one search a month about your idea."
+             "worldwide · Google's figures show no searches a month about your idea. They are rounded, so a few may still happen."
            )
   end
 
@@ -450,12 +449,12 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost nobody: too few to measure")
+    assert has_element?(view, "#answer-fact-demand [data-part=value]", "Almost none: too few for Google to measure")
 
     assert has_element?(
              view,
              "#answer-fact-demand [data-part=note]",
-             "in the United States · Google can't measure even one search a month about your idea."
+             "in the United States · Google's figures show no searches a month about your idea. They are rounded, so a few may still happen."
            )
   end
 
@@ -757,7 +756,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
 
-    assert has_element?(view, "#results-headline", "Almost nobody searches for this.")
+    assert has_element?(view, "#results-headline", "Google shows almost no searches for this.")
     refute has_element?(view, "#results-headline [data-part=underline]")
     refute has_element?(view, "#answer .stroke-accent")
     assert has_element?(view, "#app-status #run-asked")
@@ -1107,7 +1106,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
              "Guides, blogs, forums and business directories (a business's page usually beats them)"
            )
 
-    assert has_element?(view, "#niches-legend-other", "Big portals")
+    assert has_element?(view, "#niches-legend-other", "Big portals, such as Yelp or Reddit (hard to beat)")
 
     assert has_element?(
              view,
@@ -1839,6 +1838,93 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(view, "#niche-first-page-legend-direct", "Businesses like yours (hard to beat)")
   end
 
+  test "the answer says what it can't tell, and the niche page shows Google's map for the searches that have one",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = insert(:niche, run: run)
+    with_map = phrase_in_niche(run, niche, %{volume: cut_off(:skip_below) + 50, cpc: nil})
+    without_map = phrase_in_niche(run, niche, %{volume: cut_off(:skip_below) + 10, cpc: nil})
+
+    map_items = [
+      %{"type" => "local_pack", "title" => "Serwis Testowy A", "rating" => %{"value" => 4.4, "votes_count" => 730}},
+      %{"type" => "local_pack", "title" => "Serwis Testowy B", "rating" => nil}
+    ]
+
+    insert(:serp_assessment,
+      run: run,
+      phrase: with_map.phrase,
+      serp_snapshot:
+        build(:serp_snapshot, phrase: with_map.phrase, raw: %{"tasks" => [%{"result" => [%{"items" => map_items}]}]}),
+      labels: labels(%{"blog" => 10})
+    )
+
+    insert(:serp_assessment, run: run, phrase: without_map.phrase, labels: labels(%{"blog" => 10}))
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
+
+    assert has_element?(view, "#answer #answer-notes #answer-note-map", "For 1 of the 2 searches I checked")
+    assert has_element?(view, "#answer-note-limits", "What this can't tell you")
+    assert has_element?(view, "#answer-note-limits a[href='/guides/how-to-test-a-business-idea']")
+    refute has_element?(view, "#answer-note-other_ways")
+    refute has_element?(view, "#answer-note-city_without_figures")
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(view, "#niche-map-note", "For 1 of the 2 searches I checked, Google also shows a map")
+
+    assert has_element?(
+             view,
+             "#first-page-#{with_map.id} [data-part=first-page-map] [data-part=map-business]",
+             "Serwis Testowy A"
+           )
+
+    assert has_element?(view, "#first-page-#{with_map.id} [data-part=map-business]", "rated 4.4 · 730 reviews")
+    assert has_element?(view, "#first-page-#{with_map.id} [data-part=map-business]", "Serwis Testowy B")
+    refute has_element?(view, "#first-page-#{without_map.id} [data-part=first-page-map]")
+  end
+
+  test "a niche page whose first pages show no map says nothing about one", %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope)
+    niche = go_niche(run, cut_off(:skip_below), %{})
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results?#{[niche: niche.id]}")
+
+    assert has_element?(view, "#niche-competitors")
+    refute has_element?(view, "#niche-map-note")
+  end
+
+  test "a city run Google has no city figures for is judged on the country and says so, with other ways to test the idea",
+       %{conn: conn} do
+    %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
+    run = awaiting_choice_run(scope, %{city: "Płock", city_location_code: 9_990_781})
+    counted = niche_with_search(run: run)
+    run_phrase = Repo.get_by!(RunPhrase, run_id: run.id, cluster_id: counted.id)
+
+    insert(:metrics,
+      phrase: nil,
+      keyword_id: run_phrase.keyword_id,
+      location_code: run.city_location_code,
+      search_volume: 0,
+      cpc: nil
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/app/runs/#{run}/results")
+
+    assert has_element?(view, "#results-headline", "Google shows almost no searches for this.")
+    assert has_element?(view, "#answer-note-city_without_figures", "Google has no figures for Płock")
+    assert has_element?(view, "#answer-note-other_ways", "Few searches don't prove the idea is bad.")
+
+    assert has_element?(
+             view,
+             "#answer-note-other_ways a[href='/guides/how-to-test-a-business-idea']",
+             "How to test a business idea"
+           )
+
+    refute has_element?(view, "#answer-note-limits")
+  end
+
   test "a Niche nobody searches for is marked as one not to spend time on", %{conn: conn} do
     %{conn: conn, scope: scope} = sign_up_and_log_in_user(%{conn: conn})
     run = awaiting_choice_run(scope)
@@ -1861,7 +1947,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
     assert has_element?(
              view,
              "#niche-verdict",
-             "Almost nobody in Poland searches for this: Google can't measure even one search a month. " <>
+             "Google's figures show no searches for this in Poland: fewer than it can measure in a month. " <>
                "A page about it would bring almost no visitors, so I'd skip it."
            )
 
@@ -3702,7 +3788,7 @@ defmodule DirmoonWeb.ResultsLiveTest do
   defp list_reads(view, path) do
     test_pid = self()
     handler = "list-reads-#{inspect(test_pid)}"
-    run_phrases_table = Dirmoon.Phrases.RunPhrase.__schema__(:source)
+    run_phrases_table = RunPhrase.__schema__(:source)
 
     :telemetry.attach(
       handler,

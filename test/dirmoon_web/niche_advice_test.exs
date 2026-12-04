@@ -66,7 +66,7 @@ defmodule DirmoonWeb.NicheAdviceTest do
              "People type these searches into Google about 1 time a month."
 
     assert NicheAdvice.advice(summary(%{demand: 0})).demand ==
-             "Almost nobody types these into Google: Google can't measure even one search a month."
+             "Google's figures show nobody typing these: fewer searches than it can measure in a month."
   end
 
   test "the competition reason counts who holds the first pages checked, with what a weak one means" do
@@ -237,7 +237,7 @@ defmodule DirmoonWeb.NicheAdviceTest do
     verdict = NicheAdvice.verdict(summary(%{recommendation: :skip, demand: 0}), %Run{country_name: "United States"})
 
     assert verdict ==
-             "Almost nobody in the United States searches for this: Google can't measure even one search a month. " <>
+             "Google's figures show no searches for this in the United States: fewer than it can measure in a month. " <>
                "A page about it would bring almost no visitors, so I'd skip it."
   end
 
